@@ -1,0 +1,130 @@
+name: Build Linux 4.9 experimental (pettyl)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_kernel:
+        description: "Compilar tambien Image.gz (false = solo DTB)"
+        required: false
+        type: choice
+        options:
+          - "true"
+          - "false"
+        default: "true"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      BOMB_REPO: https://github.com/Bomb-Projects/kernel_motorola_msm8937.git
+      BOMB_COMMIT: efbb9137035c7a368dc69f4b545fd1edf79faca8
+      STOCK_BOOT_SHA256: a776a545069435fe1564395d643e5a252e4d11c0f40ee2428869b12b39ea182a
+    steps:
+      - name: Checkout repositorio experimental
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias del build
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison flex libssl-dev libelf-dev device-tree-compiler \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi cpio python3 curl
+
+      - name: Clonar Bomb 4.9 (commit fijo)
+        run: |
+          set -euo pipefail
+          git clone -q --depth 1 --branch 15.0 "$BOMB_REPO" bomb-4.9
+          cd bomb-4.9
+          actual="$(git rev-parse HEAD)"
+          echo "HEAD=$actual"
+          if [ "$actual" != "$BOMB_COMMIT" ]; then
+            git fetch -q --depth 1 origin "$BOMB_COMMIT"
+            git checkout -q FETCH_HEAD
+          fi
+          git log -1 --oneline
+
+      - name: Clonar clang r450784e
+        run: |
+          set -euo pipefail
+          git clone --depth=1 -b 17 \
+            https://gitlab.com/ThankYouMario/android_prebuilts_clang-standalone clang
+          clang/bin/clang --version | head -n 2
+
+      - name: Aplicar overlay pettyl y parche de Makefile
+        run: |
+          set -euo pipefail
+          cp -rv overlay/. bomb-4.9/
+          git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0001-qcom-makefile-add-pettyl-dtb.patch"
+
+      - name: Configurar pettyl_defconfig
+        run: |
+          set -euo pipefail
+          export PATH="$PWD/clang/bin:$PATH"
+          cd bomb-4.9
+          make O=out ARCH=arm64 CC=clang pettyl_defconfig
+          grep -E "PETTYL|ARCH_MSM89(17|37)|PINCTRL_MSM89(17|37)|LOCALVERSION|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL" out/.config || true
+
+      - name: Compilar DTB msm8917-pettyl-p0.dtb
+        run: |
+          set -euo pipefail
+          export PATH="$PWD/clang/bin:$PATH"
+          cd bomb-4.9
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang LD=ld.lld AS=llvm-as \
+            AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- LLVM=1 LLVM_IAS=1 dtbs
+          ls -l out/arch/arm64/boot/dts/qcom/msm8917-pettyl-p0.dtb
+
+      - name: Compilar kernel Image.gz
+        if: ${{ inputs.build_kernel == 'true' }}
+        run: |
+          set -euo pipefail
+          export PATH="$PWD/clang/bin:$PATH"
+          cd bomb-4.9
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang LD=ld.lld AS=llvm-as \
+            AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- LLVM=1 LLVM_IAS=1 Image.gz
+          ls -l out/arch/arm64/boot/Image.gz
+
+      - name: Generar dt.img QCDT v3
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 tools/make_qcdt.py \
+            bomb-4.9/out/arch/arm64/boot/dts/qcom/msm8917-pettyl-p0.dtb \
+            dist/dt.img
+          cp bomb-4.9/out/arch/arm64/boot/dts/qcom/msm8917-pettyl-p0.dtb dist/
+
+      - name: Descargar boot.img stock y verificar SHA-256
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o dist/boot-stock.img \
+            https://raw.githubusercontent.com/Moto-E5-Play-GO-pettyl/KenMendez-boot/main/boot.img
+          echo "$STOCK_BOOT_SHA256  dist/boot-stock.img" | sha256sum -c -
+
+      - name: Empaquetar boot.img experimental
+        if: ${{ inputs.build_kernel == 'true' }}
+        run: |
+          set -euo pipefail
+          python3 tools/repack_boot_exp.py repack \
+            dist/boot-stock.img \
+            bomb-4.9/out/arch/arm64/boot/Image.gz \
+            dist/dt.img \
+            dist/boot-pettyl-4.9-exp.img
+          python3 tools/repack_boot_exp.py inspect dist/boot-pettyl-4.9-exp.img | tee dist/boot-pettyl-4.9-exp.json
+          cp bomb-4.9/out/.config dist/pettyl_defconfig.resolved
+          sha256sum dist/*.img bomb-4.9/out/arch/arm64/boot/Image.gz > dist/SHA256SUMS
+          cat dist/SHA256SUMS
+
+      - name: Publicar artefacto experimental
+        uses: actions/upload-artifact@v4
+        with:
+          name: pettyl-4.9-exp-${{ github.run_number }}
+          path: dist/
+          if-no-files-found: error
