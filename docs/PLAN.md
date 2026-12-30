@@ -1,0 +1,59 @@
+# Plan de trabajo
+
+## Principios
+
+- Todo el trabajo experimental vive en este repositorio, separado de `KenKernel` y `Moto-boot`.
+- No se modifican releases ya publicadas ni el kernel 3.18 estable.
+- Cada build experimental se marca como experimental y conserva trazabilidad: commit, base, config, parches y hashes.
+- Antes de cada prueba en telefono debe existir una forma de volver a la RC3 o al stock.
+
+## Fase 0 - Base estable (completada)
+
+- RC3 de Moto-boot publicada y verificada.
+- RC3 probada en hardware: Droidspaces en modo Privilegiado funciona.
+- Estado documentado en `docs/ESTADO.md`.
+
+## Fase 1 - Investigacion y seleccion de base
+
+1. Comparar bases Linux 4.19 y 4.9 para MSM8917/Moto.
+2. Revisar requisitos de Droidspaces en 4.x y backports disponibles.
+3. Inventariar drivers/DTS/configuracion/blobs de `pettyl`.
+4. Registrar la decision de base y el alcance del MVP en `docs/DECISIONES.md`.
+
+Criterios de salida:
+
+- Base elegida con commit concreto.
+- Lista priorizada de piezas a portar.
+- Riesgos conocidos y plan de bring-up.
+
+## Fase 2 - Bring-up minimo
+
+1. Preparar el codigo fuente/base en rama experimental.
+2. Adaptar DTS, defconfig y empaquetado del `boot.img`.
+3. Compilar en GitHub Actions y publicar artefacto de prueba (no release publica).
+4. Objetivo minimo: que el kernel arranque y se obtengan logs (display/tactil/almacenamiento como siguiente hito).
+
+Criterios de salida:
+
+- Build reproducible en CI.
+- Arranque basico en telefono con logs recuperables.
+
+## Fase 3 - Funcionalidad Android 10 y Droidspaces
+
+1. Wi-Fi/BT, RIL/datos, audio, camara, sensores, carga y almacenamiento.
+2. SELinux, Magisk, TTL fix de VirtualAP y modulo Wi-Fi compatible.
+3. Droidspaces: cgroup v2, CGROUP_PIDS, namespaces, red; backports para `Unprivileged` y systemd 258+.
+4. Validacion con `droidspaces check` y contenedor de prueba.
+
+Criterios de salida:
+
+- Telefono usable como dispositivo diario en lo esencial.
+- `droidspaces check` sin fallos en MUST y con Unprivileged disponible (si el backport lo permite).
+- Prueba de contenedor no privilegiado funcionando.
+
+## Fase 4 - Pruebas, documentacion y prerelease experimental
+
+1. Ciclo de pruebas en hardware y correccion de regresiones.
+2. Documentacion de instalacion, limpieza y vuelta atras.
+3. Prerelease experimental con hashes y notas claras.
+4. Mantener la RC3 3.18 como opcion estable recomendada.
