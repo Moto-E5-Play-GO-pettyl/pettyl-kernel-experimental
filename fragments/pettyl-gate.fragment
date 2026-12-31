@@ -8,8 +8,10 @@ CONFIG_LOCALVERSION="-pettyl-gate"
 # CONFIG_LOCALVERSION_AUTO is not set
 
 # Consola de kernel y pstore; sin TTY/UART para no arrastrar drivers.
+# MISC_FILESYSTEMS es necesario: fs/pstore/Kconfig esta dentro de ese if.
 CONFIG_PRINTK=y
 CONFIG_PRINTK_TIME=y
+CONFIG_MISC_FILESYSTEMS=y
 CONFIG_PSTORE=y
 CONFIG_PSTORE_RAM=y
 CONFIG_PSTORE_CONSOLE=y
