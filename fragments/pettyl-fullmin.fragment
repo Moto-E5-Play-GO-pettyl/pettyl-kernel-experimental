@@ -1,0 +1,266 @@
+# Fragmento propuesto para el perfil "full-min" de Linux 4.9.337 en pettyl.
+#
+# Se aplica DESPUES de:
+#   arch/arm64/configs/pettyl_defconfig
+#   fragments/pettyl-bringup.fragment
+#   fragments/droidspaces.fragment
+#
+# Objetivo: bring-up Android 10 + Droidspaces con Image crudo < 16,744,448 B
+# (0xFF8000, hueco de aboot). No usa =m: todo lo que queda es =y.
+#
+# Se conservan deliberadamente las opciones MUST/recomendadas del fragmento
+# Droidspaces, incluido IP_NF_MANGLE (necesaria para el TTL fix de VirtualAP
+# en 4.9, junto con NETFILTER_XT_TARGET_HL). Para el TTL fix se anade de forma
+# explicita IP_NF_MANGLE=y (el fragmento Droidspaces solo trae IP6_NF_MANGLE).
+#
+# Perfil de fase A: sin WLAN/BT/NFC/audio/camara/sensores/telemetria ni
+# protocolos de red opcionales. Las features se reintroduciran como =m en
+# fase B (con empaquetado de modulos en el ramdisk) o como =y si el build
+# real demuestra margen suficiente.
+
+# --- Tamano de imagen y depuracion -----------------------------------------
+# -Os en lugar de -O2: reduce texto/init sin cambiar funcionalidad.
+# CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE is not set
+CONFIG_CC_OPTIMIZE_FOR_SIZE=y
+# Debug_ALIGN_RODATA fuerza SEGMENT_ALIGN=SZ_2M en vmlinux.lds.S y deja
+# ~4,4 MB de huecos de ceros en el Image.
+# CONFIG_DEBUG_ALIGN_RODATA is not set
+# Sin EFI/KASLR: no hace falta en bring-up y elimina codigo y relocation.
+# CONFIG_EFI is not set
+# CONFIG_RANDOMIZE_BASE is not set
+# KALLSYMS ocupa ~2,48 MB (ALL=y); sin el se pierde simbolizacion en oops,
+# pero se suben System.map/vmlinux como artefacto para decodificar offline.
+# CONFIG_KALLSYMS is not set
+# CONFIG_IKCONFIG is not set
+# Sin modulos de kernel en fase A: todo lo esencial va integrado.
+# CONFIG_MODULES is not set
+# Depuracion/profiling/tracing no criticos para arranque.
+# CONFIG_DEBUG_INFO is not set
+# CONFIG_FTRACE is not set
+# CONFIG_BPF_SYSCALL is not set
+# CONFIG_PERF_EVENTS is not set
+# CONFIG_PROFILING is not set
+# CONFIG_DEBUG_BUGVERBOSE is not set
+# CONFIG_MAGIC_SYSRQ is not set
+# CONFIG_SLUB_DEBUG is not set
+# CONFIG_SCHED_DEBUG is not set
+# CONFIG_SCHEDSTATS is not set
+# CONFIG_PSI is not set
+# Se conserva DEBUG_FS porque COMMON_CLK_MSM compila clock-debug.c.
+CONFIG_DEBUG_FS=y
+# Sin Smack: Android usa SELinux.
+# CONFIG_SECURITY_SMACK is not set
+# Pstore/Ramoops se conserva para el ultimo console; sin pmsg/annotate.
+# CONFIG_PSTORE_PMSG is not set
+# CONFIG_PSTORE_RAM_ANNOTATION_APPEND is not set
+CONFIG_LOCALVERSION="-pettyl-fullmin"
+# CONFIG_LOCALVERSION_AUTO is not set
+
+# --- WLAN / Bluetooth / NFC (fase A: desactivados) -------------------------
+# WIRELESS=n oculta CFG80211; WLAN=n oculta los drivers inalambricos.
+# CONFIG_WIRELESS is not set
+# CONFIG_WLAN is not set
+# CONFIG_PRIMA_WLAN is not set
+# CONFIG_PRONTO_WLAN is not set
+# CONFIG_WCNSS_CORE is not set
+# CONFIG_RFKILL is not set
+# CONFIG_BT is not set
+# CONFIG_NFC is not set
+
+# --- Audio (fase A: desactivado) -------------------------------------------
+# SOUND=n oculta SND/SND_SOC/SND_USB_AUDIO; SLIMBUS es independiente de SND
+# y se desactiva aparte (BT/SND ya no lo necesitan).
+# NO_TECHPACK_AUDIO evita compilar techpack/audio (8,8 MB de fuente).
+# CONFIG_SOUND is not set
+CONFIG_NO_TECHPACK_AUDIO=y
+# CONFIG_SLIMBUS is not set
+
+# --- Camara / media (fase A: desactivados) ---------------------------------
+# CONFIG_MEDIA_SUPPORT is not set
+
+# --- Red: se conserva el contrato Droidspaces + TTL fix --------------------
+# El fragmento Droidspaces aporta NETFILTER, NF_CONNTRACK, NF_NAT, NF_TABLES,
+# IP_NF/IP6_NF, BRIDGE, VETH, TUN, MACVLAN, CGROUPS, namespaces, etc.
+# Solo se retiran extras que no son MUST ni recomendados por Droidspaces.
+# TTL fix de VirtualAP en 4.9 (mangle + target HL):
+CONFIG_IP_NF_MANGLE=y
+CONFIG_IP6_NF_MANGLE=y
+CONFIG_NETFILTER_XT_TARGET_HL=y
+# Helpers de conntrack opcionales (FTP/H323/IRC/NetBIOS/PPTP/SANE/TFTP/AMANDA):
+# CONFIG_NF_CONNTRACK_FTP is not set
+# CONFIG_NF_CONNTRACK_H323 is not set
+# CONFIG_NF_CONNTRACK_IRC is not set
+# CONFIG_NF_CONNTRACK_NETBIOS_NS is not set
+# CONFIG_NF_CONNTRACK_PPTP is not set
+# CONFIG_NF_CONNTRACK_SANE is not set
+# CONFIG_NF_CONNTRACK_TFTP is not set
+# CONFIG_NF_CONNTRACK_AMANDA is not set
+# Protocolos de acceso remoto/movilidad/IPsec que no usa el bring-up:
+# CONFIG_PPP is not set
+# CONFIG_L2TP is not set
+# CONFIG_IP_SCTP is not set
+# CONFIG_XFRM_USER is not set
+# CONFIG_NET_KEY is not set
+# CONFIG_INET_AH is not set
+# CONFIG_INET_ESP is not set
+# CONFIG_INET_IPCOMP is not set
+# CONFIG_INET6_AH is not set
+# CONFIG_INET6_ESP is not set
+# CONFIG_INET6_IPCOMP is not set
+# CONFIG_IPV6_SIT is not set
+# CONFIG_IPV6_TUNNEL is not set
+# CONFIG_IPV6_MIP6 is not set
+# CONFIG_IPV6_VTI is not set
+# CONFIG_IPV6_OPTIMISTIC_DAD is not set
+# CONFIG_IPV6_ROUTE_INFO is not set
+# CONFIG_IPV6_SUBTREES is not set
+# QoS/classificacion y ebtables: no requeridos por Droidspaces.
+# CONFIG_NET_SCHED is not set
+# CONFIG_BRIDGE_NF_EBTABLES is not set
+# Diagnostico/auto-configuracion que no aportan al arranque:
+# CONFIG_INET_DIAG is not set
+# CONFIG_IP_PNP is not set
+# CONFIG_DUMMY is not set
+# Extras de netfilter/xt que no exige el contrato Droidspaces ni el TTL fix.
+# Se conservan los matches/targets del fragmento Droidspaces, IP_SET, el base
+# de iptables/nftables y las funciones usadas por Android netd.
+# CONFIG_NF_CONNTRACK_SECMARK is not set
+# CONFIG_NETFILTER_XT_TARGET_CLASSIFY is not set
+# CONFIG_NETFILTER_XT_TARGET_CONNMARK is not set
+# CONFIG_NETFILTER_XT_TARGET_IDLETIMER is not set
+# CONFIG_NETFILTER_XT_TARGET_HARDIDLETIMER is not set
+# CONFIG_NETFILTER_XT_TARGET_NFQUEUE is not set
+# CONFIG_NETFILTER_XT_TARGET_NOTRACK is not set
+# CONFIG_NETFILTER_XT_TARGET_TEE is not set
+# CONFIG_NETFILTER_XT_TARGET_TPROXY is not set
+# CONFIG_NETFILTER_XT_TARGET_TRACE is not set
+# CONFIG_NETFILTER_XT_TARGET_SECMARK is not set
+# CONFIG_NETFILTER_XT_MATCH_CONNLIMIT is not set
+# CONFIG_NETFILTER_XT_MATCH_CONNMARK is not set
+# CONFIG_NETFILTER_XT_MATCH_DSCP is not set
+# CONFIG_NETFILTER_XT_MATCH_ESP is not set
+# CONFIG_NETFILTER_XT_MATCH_HELPER is not set
+# CONFIG_NETFILTER_XT_MATCH_IPRANGE is not set
+# CONFIG_NETFILTER_XT_MATCH_LENGTH is not set
+# CONFIG_NETFILTER_XT_MATCH_MAC is not set
+# CONFIG_NETFILTER_XT_MATCH_QUOTA is not set
+# CONFIG_NETFILTER_XT_MATCH_QUOTA2 is not set
+# CONFIG_NETFILTER_XT_MATCH_STATISTIC is not set
+# CONFIG_NETFILTER_XT_MATCH_STRING is not set
+# CONFIG_NETFILTER_XT_MATCH_TIME is not set
+# CONFIG_NETFILTER_XT_MATCH_U32 is not set
+
+# --- Almacenamiento y sistemas de archivos ---------------------------------
+# Se conservan ext4/f2fs (con cifrado ICE/quota/xattr), FAT/VFAT, sdcardfs,
+# FUSE, overlayfs, loop, dm-crypt/dm-verity/dm-android-verity y quota.
+# SCSI/SD (USB mass storage, sg) no son necesarios para eMMC + adb.
+# CONFIG_SCSI is not set
+# RAID por software no se usa en pettyl.
+# CONFIG_BLK_DEV_MD is not set
+# FEC de dm-verity es opcional.
+# CONFIG_DM_VERITY_FEC is not set
+# Perfilado de rendimiento MMC no necesario.
+# CONFIG_MMC_PERF_PROFILING is not set
+# /dev/ram y compresion LZMA/XZ del initramfs no se usan (ramdisk gzip).
+# CONFIG_BLK_DEV_RAM is not set
+# CONFIG_RD_LZMA is not set
+# CONFIG_RD_XZ is not set
+# exFAT/sdfat y estadisticas de f2fs: prescindibles en fase A.
+# CONFIG_SDFAT_FS is not set
+# CONFIG_F2FS_STAT_FS is not set
+# CONFIG_EXT4_USE_FOR_EXT2 is not set
+
+# --- USB: se conserva OTG + gadget + FunctionFS (adb) ---------------------
+# Se mantienen USB, USB_PHY, USB_MSM_OTG, USB_CI13XXX_MSM, USB_GADGET,
+# USB_CONFIGFS, USB_CONFIGFS_F_FS y USB_CONFIGFS_UEVENT.
+# Sin controlador host EHCI, sin red USB host, sin serial USB, sin HID host
+# y sin almacenamiento USB.
+# USB_HID tiene default y y select HID, por lo que hay que desactivarlo aunque
+# se apague HID; asi tambien se ocultan UHID/HID_GENERIC/HID_APPLE y F_ACC
+# (USB_CONFIGFS_F_ACC depende de HID=y) y F_AUDIO_SRC (depende de SND).
+# Solo gadget/adb en fase A; el controlador host EHCI se difiere.
+# CONFIG_USB_EHCI_HCD is not set
+# CONFIG_HID is not set
+# CONFIG_USB_NET_DRIVERS is not set
+# CONFIG_USB_SERIAL is not set
+# CONFIG_USB_ACM is not set
+# CONFIG_USB_HID is not set
+# CONFIG_USB_MON is not set
+# CONFIG_USB_EHSET_TEST_FIXTURE is not set
+# CONFIG_USB_ANNOUNCE_NEW_DEVICES is not set
+# CONFIG_USB_DEFAULT_PERSIST is not set
+# CONFIG_USB_GADGET_DEBUG_FILES is not set
+# CONFIG_USB_GADGET_DEBUG_FS is not set
+# Solo FunctionFS para adb; se retiran funciones configfs no esenciales.
+# CONFIG_USB_CONFIGFS_F_MTP is not set
+# CONFIG_USB_CONFIGFS_RNDIS is not set
+# CONFIG_USB_CONFIGFS_MASS_STORAGE is not set
+# CONFIG_USB_CONFIGFS_F_DIAG is not set
+# CONFIG_USB_CONFIGFS_F_QDSS is not set
+# CONFIG_USB_CONFIGFS_F_HID is not set
+# CONFIG_USB_CONFIGFS_F_CDEV is not set
+# CONFIG_USB_CONFIGFS_F_CCID is not set
+# CONFIG_USB_CONFIGFS_SERIAL is not set
+# CONFIG_USB_CONFIGFS_NCM is not set
+
+# --- Qualcomm / Moto: se retiran bloques no esenciales ---------------------
+# SPS=n oculta IPA, RMNET_IPA, RNDIS_IPA, USB_BAM, MSM_BAM_DMUX y QCRNDIS.
+# QCOM_SPS_DMA no depende de SPS en Kconfig y usaria sus simbolos: se apaga.
+# CONFIG_SPS is not set
+# CONFIG_QCOM_SPS_DMA is not set
+# CONFIG_RMNET_DATA is not set
+# Sin ADSPRPC ni display externo en fase A.
+# CONFIG_MSM_ADSPRPC is not set
+# CONFIG_MSM_EXT_DISPLAY is not set
+# Telemetria/debug de Qualcomm:
+# CONFIG_QCOM_DCC is not set
+# CONFIG_QCOM_MEMORY_DUMP_V2 is not set
+# CONFIG_QCOM_RUN_QUEUE_STATS is not set
+# CONFIG_MSM_SMD_DEBUG is not set
+# QCOM_SHOW_RESUME_IRQ queda forzado a y por select de ARM_GIC_V3; no se lista.
+# CONFIG_HDCP_QSEECOM is not set
+# MOTO_UTAG se conserva (lo usa la capa Moto; el ahorro seria minimo).
+
+# --- Pantalla / input / sensores -------------------------------------------
+# Se conserva FB_MSM/MDSS, panel, WLED, QCOM_KGSL, I2C, FT5X06, teclas GPIO,
+# QPNP power-on, haptics y ADC de voltaje para thermal/charger.
+# CONFIG_FB_MSM_MDSS_WRITEBACK is not set
+# Depuracion de MDSS innecesaria en bring-up.
+# CONFIG_FB_MSM_MDSS_XLOG_DEBUG is not set
+# CONFIG_FB_MSM_MDSS_DSI_CTRL_STATUS is not set
+# Sin sensores SSC/IMU/luz en fase A.
+# CONFIG_SENSORS_SSC is not set
+# CONFIG_BMI160_I2C is not set
+# CONFIG_LTR501 is not set
+# Sin SPI, I2C char/mux: el touch FT5X06 usa I2C core.
+# CONFIG_SPI is not set
+# CONFIG_I2C_CHARDEV is not set
+# CONFIG_I2C_MUX is not set
+# El panel/touch de pettyl usa compatible "focaltech,5x06" (FT5X06).
+# Se retiran los otros drivers tactiles.
+# CONFIG_TOUCHSCREEN_FOCALTECH_MMI is not set
+# CONFIG_TOUCHSCREEN_ILI9881H is not set
+# CONFIG_TOUCHSCREEN_NT36XXX_I2C_MOTO8937 is not set
+# CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5 is not set
+# CONFIG_TOUCHSCREEN_SYNAPTICS_DSX is not set
+# CONFIG_TOUCHSCREEN_GEN_VKEYS is not set
+CONFIG_TOUCHSCREEN_FT5X06=y
+# Fingerprint/UINPUT no son necesarios para el bring-up.
+# CONFIG_INPUT_EGISTEC_FPS is not set
+# CONFIG_INPUT_UINPUT is not set
+# LEDs no esenciales (se conserva LEDS_CLASS, LEDS_QPNP y LEDS_QPNP_WLED).
+# CONFIG_LEDS_ATC is not set
+# CONFIG_LEDS_QTI_TRI_LED is not set
+# CONFIG_LEDS_QPNP_FLASH is not set
+# CONFIG_LEDS_QPNP_FLASH_V2 is not set
+# CONFIG_LEDS_TRIGGERS is not set
+
+# --- Crypto: se conserva lo necesario para FBE/verity/Keymaster -----------
+# Se mantienen AES, SHA1/SHA256/SHA512, HMAC, XTS/CBC/CTR/ECB/GCM/CTS/CMAC,
+# RSA/PKCS7/X509, crc32, QCOM ICE, QSEECOM, QCRYPTO y QCEDEV.
+# Algoritmos heredados que no usa Android 10:
+# CONFIG_CRYPTO_MD4 is not set
+# CONFIG_CRYPTO_TWOFISH is not set
+# CONFIG_CRYPTO_ARC4 is not set
+# CRYPTO_DES queda forzado a y por select de CRYPTO_DEV_QCRYPTO; no se lista.
+# CONFIG_CRYPTO_DEFLATE is not set
