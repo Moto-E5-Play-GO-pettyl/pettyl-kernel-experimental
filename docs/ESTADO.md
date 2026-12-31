@@ -8,7 +8,7 @@ Actualizado: 31/12/2026
 |------|--------|-------|
 | Fase 0: base 3.18 + RC3/RC4/RC5 | Completada | RC3, RC4 y RC5 probadas en hardware; Droidspaces en modo Privilegiado funciona; RC5 confirma TUN/TAP funcional |
 | Fase 1: investigacion de bases | Completada | Elegida base 4.9.337; 4.19 como segunda etapa; ver `DECISIONES.md` |
-| Fase 2: bring-up minimo | En curso (exp-5 compilado; pendiente prueba fisica) | exp-3 rechazado por solape de memoria; exp-4 minimo se cuelga en el logo sin log visible; exp-5 anade checkpoints `PT49` en `head.S` y `dump-pstore.zip` para capturar pstore desde OrangeFox sin comandos |
+| Fase 2: bring-up minimo | En curso (exp-5 y full-min compilados; pendiente prueba fisica) | exp-3 rechazado por solape de memoria; exp-4 minimo se cuelga en el logo sin log visible; exp-5 anade checkpoints `PT49` en `head.S` y `dump-pstore.zip` para capturar pstore desde OrangeFox sin comandos; full-min compila con `Image` de 12609560 bytes (<=16744448) |
 | Fase 3: funcionalidad Android 10 + Droidspaces | Pendiente | |
 | Fase 4: pruebas y prerelease experimental | Pendiente | |
 
@@ -89,7 +89,7 @@ Actualizado: 31/12/2026
   - `dump-pstore.zip`: 1353 bytes, SHA-256 `74d150549d56f8f4b6acefbb1f85104d711f80d1213d549a93a69183a501b045`; `SHA256SUMS` verificado completo.
 - **Pendiente de prueba fisica:** flashear `boot-pettyl-4.9-exp-5-raw.img`, esperar 1-2 min, entrar a OrangeFox sin arrancar Android, flashear `dump-pstore.zip` y enviar `/sdcard/pstore-4.9/` tras restaurar RC5/stock. Pasos e interpretacion en [`docs/PRUEBA-GATE-ARM64.md`](PRUEBA-GATE-ARM64.md).
 
-### Build full-min (perfil `full-min`, run `53030112640`, commit `c30471b`)
+### Build full-min (perfil `full-min`, run `53032868151`, commit `4d8ec5b`)
 
 - Objetivo: kernel 4.9 de bring-up Android 10 + Droidspaces con `Image` crudo/descomprimido <= 16744448 bytes (`0xFF8000`), partiendo del analisis de tamano del `Image` full de exp-3 (40112640 bytes). El limite real de solape con `aboot` es 54001664 bytes y el de la `boot.img` de 16 MiB para `Image` crudo es 15493120 bytes; por eso `full-min` se empaqueta como `Image.gz` y conserva el limite objetivo de 16744448 bytes.
 - `fragments/pettyl-fullmin.fragment` (166 claves) se aplica despues de `pettyl_defconfig`, `pettyl-bringup.fragment` y `droidspaces.fragment`: `-Os`, sin `DEBUG_ALIGN_RODATA`, `KALLSYMS`, `MODULES`, `DEBUG_INFO`, `IKCONFIG`, `FTRACE`/BPF/perf; sin WiFi/BT/NFC, audio/techpack, camara/media, sensores ni telemetria; recortes de red (conservando el contrato Droidspaces y el TTL fix con `IP_NF_MANGLE=y` + `NETFILTER_XT_TARGET_HL=y`), FS, QCOM, USB/HID e input; conserva SELinux, ICE/PFK, f2fs/ext4, display/MDSS/KGSL, WLED/I2C, touch FT5X06, eMMC, RIL basico y carga/termica.
@@ -100,6 +100,17 @@ Actualizado: 31/12/2026
   - Se quitaron del fragmento `NF_CONNTRACK_SECMARK` y `NETFILTER_XT_TARGET_SECMARK` (ocultos, ya desactivados).
 - `.github/workflows/build-49.yml`: admite el perfil `full-min`; valida los tres fragmentos y 45 claves criticas del bring-up ademas de prohibir opciones pesadas; compila `Image` + `Image.gz`, verifica que `gzip -dc Image.gz` coincide con `Image`, empaqueta `Image.gz`, registra `dist/size-report.txt`, sube `Image`, `Image.gz`, `vmlinux`, `System.map`, config y fragmentos; tras publicar el artefacto falla si `Image` > 16744448 bytes.
 - `tools/repack_boot_exp.py`: para kernels comprimidos (`Image.gz`) valida que el gzip quepa en la `boot.img` de 16 MiB y que el `Image` descomprimido no supere el solape real de `aboot` (54001664 bytes), en lugar de aplicar el limite de 15493120 bytes al descomprimido.
+- Ajustes tras los primeros intentos de compilacion (runs `53030112640`, `53030865225`, `53031538223` y `53032266572`, todos fallidos):
+  - `CONFIG_LEDS_TRIGGERS=y`: el codigo Moto de `drivers/leds` usa los campos de triggers de `struct led_classdev`/`led_trigger` siempre que `LEDS_CLASS=y`; con `LEDS_TRIGGERS=n` fallaba `led-core.c`.
+  - `patches/0003-usb-stub-bam-disable-enable-static-inline.patch`: con `CONFIG_USB_BAM=n` los encabezados `include/linux/usb/msm_hsusb.h` e `include/linux/usb_bam.h` definian stubs no-`static` (`msm_do_bam_disable_enable`, `usb_bam_alloc_fifos`, `usb_bam_free_fifos`, `get_qdss_bam_info`), causando redefinicion en `drivers/usb/gadget/composite.c` y simbolos duplicados en el enlazado. El parche los deja `static inline` y guarda `msm_do_bam_disable_enable` con la macro comun `MSM_DO_BAM_DISABLE_ENABLE_STUB`.
+- **Resultado (run [53032868151](https://github.com/Moto-E5-Play-GO-pettyl/pettyl-kernel-experimental/actions/runs/53032868151), commit `4d8ec5b`, exito):**
+  - `Image` crudo: **12609560 bytes** (`0xC06E18`), 4134888 bytes por debajo del limite `16744448` (`0xFF8000`); SHA-256 `c69dc92b37710800c9626babc54231be2d01ef864aef79f637c55cedbd2e707d`.
+  - `Image.gz`: **5481645 bytes**, SHA-256 `971eebf1c9005bcd2fb11b300f630adf3c54e84c05bf4f707c3ea6ba0ffd5b58`; `gzip -dc Image.gz` coincide byte a byte con `Image`.
+  - Cabecera arm64: `magic=ARMd`, `text_offset=0x80000`, `image_size=13295616`, `flags=0xa`; `CONFIG_LOCALVERSION="-pettyl-fullmin"`.
+  - `dt.img` QCDT: 210944 bytes, SHA-256 `e3e7196a632b23b70883f3a230272d685caa9bdc6f2543be241a0e499534924a`; `msm8917-pettyl-p0.dtb`: 206984 bytes, SHA-256 `d68e6d385c6829658ab3889014019ec05572e883006675a804997317c101a9ae`.
+  - `boot-pettyl-4.9-exp-fullmin.img` (kernel `Image.gz`, 16 MiB): SHA-256 `5f1dc5a53b6eef931295554f8a29c5fa824ca3555b5946b55529f17fc7fffea6`.
+  - `boot-pettyl-4.9-exp-fullmin-raw.img` (kernel `Image` crudo, 16 MiB, tambien cabe): SHA-256 `b5b4151aab059e11dba5d21ed86faa118ed0325fc1316bd459f23f2d435f2e0f`.
+  - Artefacto de CI `pettyl-4.9-exp-fullmin` (id `18358690329`), no es release; incluye `Image`, `Image.gz`, `vmlinux`, `System.map`, `pettyl_fullmin.config`, fragmentos, `size-report.txt`, `dt.img`, `dump-pstore.zip` y `SHA256SUMS`. Verificados `SHA256SUMS`, tamano de `Image` y descompresion de `Image.gz`.
 
 Pendiente:
 
@@ -107,5 +118,5 @@ Pendiente:
 2. Si `console-ramoops` no contiene `PT49`: el fallo esta antes de `stext` (SCM/TZ, carga o DTB). Siguiente via: sonda LKM en 3.18 (`is_scm_armv8`, `scm_is_call_available`, `scm_get_version`) y/o extraer la particion `tz` con root para confirmar AArch64 y soporte de `0x0200010f`; valorar backport de cgroup v2 a 3.18 o ruta arm32 si el gate arm64 no prospera.
 3. Si `console-ramoops` contiene `PT49`: anadir checkpoints en C/`start_kernel` o activar `earlycon`/log para localizar el fallo segun la ultima marca alcanzada.
 4. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
-5. Perfil `full-min` 4.9: build `53030112640` para medir el `Image` real y comprobar que queda <=16744448 bytes; si lo supera, aplicar las palancas de reserva (`FRAME_POINTER=n`, telemetria QCOM, netfilter extra) y reconstruir. Despues, prueba fisica con `boot-pettyl-4.9-exp-fullmin.img` y fase B (modulos para WiFi/audio/camara/sensores/datos).
+5. Perfil `full-min` 4.9: build `53032868151` completado con `Image` de 12609560 bytes (margen 4134888 bytes). Pendiente prueba fisica con `boot-pettyl-4.9-exp-fullmin.img` (gz) o `boot-pettyl-4.9-exp-fullmin-raw.img` (crudo), preferiblemente despues de validar el gate con exp-5; tras arrancar, continuar con fase B (WiFi/BT, audio, camara, sensores, datos y modulos). El margen disponible permite reactivar modulos o drivers en un siguiente perfil.
 6. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
