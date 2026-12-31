@@ -35,7 +35,8 @@ Criterios de salida:
 4. Objetivo minimo: que el kernel arranque y se obtengan logs (display/tactil/almacenamiento como siguiente hito).
 5. Gate arm64: probar el artefacto experimental en hardware y recuperar logs con ramoops/pstore segun `docs/PRUEBA-GATE-ARM64.md`.
    - exp-3 (perfil `full`, 4.9 con Droidspaces) se compilo pero no arranco: el `Image` descomprimido (40112640 bytes) solapaba el ramdisk en `aboot`.
-   - exp-4 (perfil `gate` minimo con pstore) compilo con `Image` crudo de 1886232 bytes y dos imagenes (`-raw.img` y `-gz.img`); probado en hardware (31/12/2026), ambas se cuelgan en el logo sin arrancar. Pendiente repetir y capturar pstore desde OrangeFox recovery sin arrancar Android.
+   - exp-4 (perfil `gate` minimo con pstore) compilo con `Image` crudo de 1886232 bytes y dos imagenes (`-raw.img` y `-gz.img`); probado en hardware (31/12/2026), ambas se cuelgan en el logo sin arrancar. El desensamblado de `aboot` confirmo que carga en `0x80080000` y que la cabecera era correcta (`docs/ARRANQUE-ABOOT-ARM64.md`).
+   - exp-5 (run `53024080020`, commit `5eb75d8`) anade checkpoints `PT49` en `head.S` (parche 0002) y `dump-pstore.zip` para capturar `/sys/fs/pstore` desde OrangeFox sin comandos; pendiente de prueba fisica en hardware.
 
 Criterios de salida:
 
