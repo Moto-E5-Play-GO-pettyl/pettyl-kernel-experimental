@@ -89,11 +89,23 @@ Actualizado: 31/12/2026
   - `dump-pstore.zip`: 1353 bytes, SHA-256 `74d150549d56f8f4b6acefbb1f85104d711f80d1213d549a93a69183a501b045`; `SHA256SUMS` verificado completo.
 - **Pendiente de prueba fisica:** flashear `boot-pettyl-4.9-exp-5-raw.img`, esperar 1-2 min, entrar a OrangeFox sin arrancar Android, flashear `dump-pstore.zip` y enviar `/sdcard/pstore-4.9/` tras restaurar RC5/stock. Pasos e interpretacion en [`docs/PRUEBA-GATE-ARM64.md`](PRUEBA-GATE-ARM64.md).
 
+### Build full-min (perfil `full-min`, run `53030112640`, commit `c30471b`)
+
+- Objetivo: kernel 4.9 de bring-up Android 10 + Droidspaces con `Image` crudo/descomprimido <= 16744448 bytes (`0xFF8000`), partiendo del analisis de tamano del `Image` full de exp-3 (40112640 bytes). El limite real de solape con `aboot` es 54001664 bytes y el de la `boot.img` de 16 MiB para `Image` crudo es 15493120 bytes; por eso `full-min` se empaqueta como `Image.gz` y conserva el limite objetivo de 16744448 bytes.
+- `fragments/pettyl-fullmin.fragment` (166 claves) se aplica despues de `pettyl_defconfig`, `pettyl-bringup.fragment` y `droidspaces.fragment`: `-Os`, sin `DEBUG_ALIGN_RODATA`, `KALLSYMS`, `MODULES`, `DEBUG_INFO`, `IKCONFIG`, `FTRACE`/BPF/perf; sin WiFi/BT/NFC, audio/techpack, camara/media, sensores ni telemetria; recortes de red (conservando el contrato Droidspaces y el TTL fix con `IP_NF_MANGLE=y` + `NETFILTER_XT_TARGET_HL=y`), FS, QCOM, USB/HID e input; conserva SELinux, ICE/PFK, f2fs/ext4, display/MDSS/KGSL, WLED/I2C, touch FT5X06, eMMC, RIL basico y carga/termica.
+- Dependencias ocultas corregidas durante la validacion real de Kconfig (en `full` las activaban selects de drivers que `full-min` apaga):
+  - `CONFIG_I2C=y`: `TOUCHSCREEN_FT5X06` e `I2C_MSM_V2` dependen de I2C; en `full` lo activaban selects de otros drivers tactiles.
+  - `CONFIG_NEW_LEDS=y` y `CONFIG_LEDS_CLASS=y`: en `full` los seleccionaban camara/HID; sin ellos quedaban ocultos `LEDS_QPNP_WLED` (backlight del panel) y el resto de LEDs.
+  - `CONFIG_SECURITY_NETWORK=y`: en `full` lo seleccionaba `SECURITY_SMACK`; al apagar Smack se apagaban `SECURITY_SELINUX` y `NETWORK_SECMARK`.
+  - Se quitaron del fragmento `NF_CONNTRACK_SECMARK` y `NETFILTER_XT_TARGET_SECMARK` (ocultos, ya desactivados).
+- `.github/workflows/build-49.yml`: admite el perfil `full-min`; valida los tres fragmentos y 45 claves criticas del bring-up ademas de prohibir opciones pesadas; compila `Image` + `Image.gz`, verifica que `gzip -dc Image.gz` coincide con `Image`, empaqueta `Image.gz`, registra `dist/size-report.txt`, sube `Image`, `Image.gz`, `vmlinux`, `System.map`, config y fragmentos; tras publicar el artefacto falla si `Image` > 16744448 bytes.
+- `tools/repack_boot_exp.py`: para kernels comprimidos (`Image.gz`) valida que el gzip quepa en la `boot.img` de 16 MiB y que el `Image` descomprimido no supere el solape real de `aboot` (54001664 bytes), en lugar de aplicar el limite de 15493120 bytes al descomprimido.
+
 Pendiente:
 
 1. Gate temprano en hardware con exp-5: flashear `boot-pettyl-4.9-exp-5-raw.img` (o `-gz.img`), capturar pstore desde OrangeFox con `dump-pstore.zip` **sin dejar arrancar Android ni RC5**, y revisar `console-ramoops`/`dmesg-ramoops-0` por marcadores `PT49`; pasos detallados en `docs/PRUEBA-GATE-ARM64.md`.
 2. Si `console-ramoops` no contiene `PT49`: el fallo esta antes de `stext` (SCM/TZ, carga o DTB). Siguiente via: sonda LKM en 3.18 (`is_scm_armv8`, `scm_is_call_available`, `scm_get_version`) y/o extraer la particion `tz` con root para confirmar AArch64 y soporte de `0x0200010f`; valorar backport de cgroup v2 a 3.18 o ruta arm32 si el gate arm64 no prospera.
 3. Si `console-ramoops` contiene `PT49`: anadir checkpoints en C/`start_kernel` o activar `earlycon`/log para localizar el fallo segun la ultima marca alcanzada.
 4. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
-5. Perfil `full` 4.9 reducido a <=15493120 bytes (el `Image` de exp-3 mide 40112640 bytes; hay que recortar drivers/opciones para que quepa en la boot.img de 16 MiB).
+5. Perfil `full-min` 4.9: build `53030112640` para medir el `Image` real y comprobar que queda <=16744448 bytes; si lo supera, aplicar las palancas de reserva (`FRAME_POINTER=n`, telemetria QCOM, netfilter extra) y reconstruir. Despues, prueba fisica con `boot-pettyl-4.9-exp-fullmin.img` y fase B (modulos para WiFi/audio/camara/sensores/datos).
 6. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
