@@ -32,10 +32,11 @@ Criterios de salida:
 2. Adaptar DTS, defconfig y empaquetado del `boot.img`.
 3. Compilar en GitHub Actions y publicar artefacto de prueba (no release publica).
 4. Objetivo minimo: que el kernel arranque y se obtengan logs (display/tactil/almacenamiento como siguiente hito).
+5. Gate arm64: probar el artefacto experimental en hardware y recuperar logs con ramoops/pstore segun `docs/PRUEBA-GATE-ARM64.md`.
 
 Criterios de salida:
 
-- Build reproducible en CI.
+- Build reproducible en CI con fragmentos Kconfig validados contra el `.config` resuelto.
 - Arranque basico en telefono con logs recuperables.
 
 ## Fase 3 - Funcionalidad Android 10 y Droidspaces

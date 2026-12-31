@@ -66,6 +66,16 @@ Nota: `CONFIG_NETFILTER_XT_MATCH_OWNER=y` no puede convivir con `CONFIG_NETFILTE
 1. `01.fix_kernel_panic_in_xt_qtaguid.patch`: evita panic en `iface_stat_fmt_proc_show()` al usar `dev_get_stats()` sobre interfaces inactivas (por ejemplo `veth` de contenedores). En 3.18 se adapto el contexto; en 4.19 habra que comprobar si aplica tal cual o requiere adaptacion.
 2. `02.fix_restore cgroup file prefix handling.patch`: solo aplica en arboles con cgroup v2 (`kernel/cgroup/cgroup.c`). En 3.18 no aplica; en 4.19 comprobar si aplica.
 
+## Estado en el port Linux 4.9 (`fragments/droidspaces.fragment`)
+
+El fragmento de 4.9 tiene 90 claves y el CI de `.github/workflows/build-49.yml` verifica con `tools/check_kconfig_fragment.py` que todas queden con el estado pedido en el `.config` resuelto. Particularidades de 4.9:
+
+- `CONFIG_DEVPTS_MULTIPLE_INSTANCES` no existe: las instancias multiples de devpts (`newinstance`) son incondicionales desde 4.7.
+- No existe `CONFIG_NETFILTER_XT_TARGET_MASQUERADE`: se usan `CONFIG_IP_NF_TARGET_MASQUERADE` y `CONFIG_IP6_NF_TARGET_MASQUERADE`.
+- El netlink de conntrack es `CONFIG_NF_CT_NETLINK` (no `NF_CONNTRACK_NETLINK`).
+- No existe `CONFIG_FW_LOADER_COMPRESS`.
+- No hay `xt_qtaguid` en la base Bomb 4.9, por lo que `CONFIG_NETFILTER_XT_MATCH_OWNER` se mantiene desactivado igual que en 3.18 pero sin el conflicto con QTAGUID.
+
 ## Diferencia clave: 3.18 vs 4.19 para Droidspaces
 
 - **3.18:** sin cgroup v2 (llego en 4.5), sin `CONFIG_CGROUP_PIDS` (4.3), sin cgroup namespace (4.6), sin New mount API (5.2). Droidspaces funciona en modo **Privilegiado**, pero `Unprivileged` no esta disponible porque la app exige cgroup v2 en el host. `--pids-limit` no existe.

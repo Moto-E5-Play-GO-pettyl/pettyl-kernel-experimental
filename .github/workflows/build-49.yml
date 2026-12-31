@@ -134,7 +134,8 @@ jobs:
           python3 tools/repack_boot_exp.py inspect dist/boot-pettyl-4.9-exp.img | tee dist/boot-pettyl-4.9-exp.json
           cp bomb-4.9/out/.config dist/pettyl_defconfig.resolved
           cp fragments/*.fragment dist/
-          sha256sum dist/*.img bomb-4.9/out/arch/arm64/boot/Image.gz > dist/SHA256SUMS
+          cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
+          (cd dist && sha256sum * > SHA256SUMS)
           cat dist/SHA256SUMS
 
       - name: Publicar artefacto experimental
