@@ -61,13 +61,27 @@ jobs:
           cp -rv overlay/. bomb-4.9/
           git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0001-qcom-makefile-add-pettyl-dtb.patch"
 
-      - name: Configurar pettyl_defconfig
+      - name: Aplicar fragmentos Kconfig (bring-up pettyl y Droidspaces)
+        run: |
+          set -euo pipefail
+          python3 tools/apply_kconfig_fragment.py \
+            bomb-4.9/arch/arm64/configs/pettyl_defconfig \
+            fragments/pettyl-bringup.fragment
+          python3 tools/apply_kconfig_fragment.py \
+            bomb-4.9/arch/arm64/configs/pettyl_defconfig \
+            fragments/droidspaces.fragment
+
+      - name: Configurar pettyl_defconfig y validar Kconfig resuelto
         run: |
           set -euo pipefail
           export PATH="$PWD/clang/bin:$PATH"
           cd bomb-4.9
           make O=out ARCH=arm64 CC=clang pettyl_defconfig
-          grep -E "PETTYL|ARCH_MSM89(17|37)|PINCTRL_MSM89(17|37)|LOCALVERSION|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL" out/.config || true
+          python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+            out/.config "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
+          python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+            out/.config "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
+          grep -E "PETTYL|ARCH_MSM89(17|37)|PINCTRL_MSM89(17|37)|LOCALVERSION|ANDROID_PARANOID_NETWORK|TOUCHSCREEN_FT5X06|SERIAL_MSM=|SERIAL_MSM_CONSOLE|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL|^CONFIG_(VETH|NF_TABLES|PID_NS|IPC_NS|CGROUP_DEVICE|CGROUP_NET_PRIO|IP_SET)=" out/.config || true
 
       - name: Compilar DTB msm8917-pettyl-p0.dtb
         run: |
@@ -119,6 +133,7 @@ jobs:
             dist/boot-pettyl-4.9-exp.img
           python3 tools/repack_boot_exp.py inspect dist/boot-pettyl-4.9-exp.img | tee dist/boot-pettyl-4.9-exp.json
           cp bomb-4.9/out/.config dist/pettyl_defconfig.resolved
+          cp fragments/*.fragment dist/
           sha256sum dist/*.img bomb-4.9/out/arch/arm64/boot/Image.gz > dist/SHA256SUMS
           cat dist/SHA256SUMS
 
