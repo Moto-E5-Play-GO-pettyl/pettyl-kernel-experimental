@@ -3,7 +3,7 @@
 
 Formato stock de Motorola Moto E5 Play Go (pettyl, Android 8.1):
   pagina de cabecera (2048 B)
-  kernel   (Image.gz, alineado a page_size)
+  kernel   (Image arm64 crudo o Image.gz, alineado a page_size)
   ramdisk  (gzip, alineado a page_size)
   second   (vacio, second_size = 0)
   dt       (QCDT v3, dt_size en el campo offset 40 del header v0)
@@ -12,21 +12,39 @@ Formato stock de Motorola Moto E5 Play Go (pettyl, Android 8.1):
 El reempaquetado conserva la cabecera stock salvo kernel_size y dt_size,
 la cmdline y el ramdisk; sustituye kernel y dt y rellena el resto con 0xFF
 (sin la firma Motorola original, invalida al cambiar el kernel).
+
+Ademas valida el kernel arm64 (magic ARMd en 0x38, text_offset 0x80000,
+paginas de 4 KiB) y comprueba el limite de tamano del Image crudo (o
+descomprimido si es gzip) para que deploy_kernel de aboot no lo rechace:
+  - la boot.img de 16 MiB debe caber con las secciones alineadas;
+  - el rango [kernel_addr, kernel_addr + align_up(image, 2048)) no debe
+    solapar ramdisk_addr ni tags_addr.
 """
 
 import argparse
+import gzip
 import hashlib
 import json
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 MAGIC = b"ANDROID!"
 HDR = struct.Struct("<10I")  # offsets 8..48
+ARM64_MAGIC = b"ARMd"
+ARM64_MAGIC_OFFSET = 0x38
+ARM64_HEADER_MIN = 0x40
+TEXT_OFFSET_ESPERADO = 0x80000
+PAGE_SIZE_ESPERADO = 2048
 
 
 def align_up(value, page):
     return (value + page - 1) // page * page
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def parse_boot(data):
@@ -35,7 +53,7 @@ def parse_boot(data):
     (kernel_size, kernel_addr, ramdisk_size, ramdisk_addr,
      second_size, second_addr, tags_addr, page_size,
      dt_size, os_version) = HDR.unpack_from(data, 8)
-    if page_size != 2048:
+    if page_size != PAGE_SIZE_ESPERADO:
         raise ValueError("page_size inesperado: %d" % page_size)
     if second_size != 0:
         raise ValueError("second_size inesperado: %d" % second_size)
@@ -75,13 +93,95 @@ def parse_boot(data):
     }
 
 
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
+def parse_arm64_image(raw, label="Image"):
+    """Valida la cabecera de un Image arm64 (Linux 4.9, 4 KiB, little-endian)."""
+    if len(raw) < ARM64_HEADER_MIN:
+        raise ValueError("%s demasiado corto para cabecera arm64: %d bytes" %
+                         (label, len(raw)))
+    magic = raw[ARM64_MAGIC_OFFSET:ARM64_MAGIC_OFFSET + 4]
+    if magic != ARM64_MAGIC:
+        raise ValueError("%s sin magic arm64 ARMd en 0x38 (hay %r)" %
+                         (label, magic))
+    text_offset = struct.unpack_from("<Q", raw, 8)[0]
+    header_size = struct.unpack_from("<Q", raw, 16)[0]
+    flags = struct.unpack_from("<Q", raw, 24)[0]
+    if text_offset != TEXT_OFFSET_ESPERADO:
+        raise ValueError("%s: text_offset 0x%x inesperado (se esperaba 0x%x)" %
+                         (label, text_offset, TEXT_OFFSET_ESPERADO))
+    if flags & 1:
+        raise ValueError("%s: Image big-endian no soportada (flags=0x%x)" %
+                         (label, flags))
+    page_flag = (flags >> 1) & 0x3
+    if page_flag != 1:
+        raise ValueError("%s: el Image no usa paginas de 4 KiB (flags=0x%x)" %
+                         (label, flags))
+    return {
+        "magic": magic.decode("ascii"),
+        "text_offset": text_offset,
+        "header_image_size": header_size,
+        "flags": flags,
+    }
+
+
+def decode_kernel(kernel, label="kernel"):
+    """Devuelve el Image crudo y su cabecera; acepta Image o Image.gz."""
+    if not kernel:
+        raise ValueError("kernel vacio")
+    compressed = kernel[:2] == b"\x1f\x8b"
+    if compressed:
+        try:
+            raw = gzip.decompress(kernel)
+        except (OSError, EOFError, zlib.error) as exc:
+            raise ValueError("kernel gzip invalido: %s" % exc)
+    else:
+        raw = kernel
+    info = parse_arm64_image(raw, label)
+    info["compressed"] = compressed
+    info["raw_size"] = len(raw)
+    info["raw_sha256"] = sha256(raw)
+    return raw, info
+
+
+def compute_limits(boot_file_size, stock, dt_size):
+    """Calcula el limite de Image crudo/descomprimido que acepta boot.img/aboot."""
+    page = stock["page_size"]
+    ramdisk_aligned = align_up(stock["ramdisk_size"], page)
+    dt_aligned = align_up(dt_size, page)
+    max_boot_aligned = boot_file_size - page - ramdisk_aligned - dt_aligned
+    if max_boot_aligned <= 0:
+        raise ValueError("el ramdisk y el dt no dejan hueco para el kernel")
+    max_boot_raw = (max_boot_aligned // page) * page
+
+    # deploy_kernel compara el tamano alineado del Image con ramdisk_addr y
+    # tags_addr. Solo cuentan las direcciones por encima de kernel_addr.
+    kernel_addr = stock["kernel_addr"]
+    overlap_aligned = None
+    for other in (stock["ramdisk_addr"], stock["tags_addr"]):
+        if other > kernel_addr:
+            gap = other - kernel_addr
+            if overlap_aligned is None or gap < overlap_aligned:
+                overlap_aligned = gap
+    if overlap_aligned is None:
+        raise ValueError("no se pudo calcular el limite de solape de aboot")
+    max_overlap_raw = (overlap_aligned // page) * page
+    return {
+        "page_size": page,
+        "ramdisk_size": stock["ramdisk_size"],
+        "ramdisk_aligned": ramdisk_aligned,
+        "dt_size": dt_size,
+        "dt_aligned": dt_aligned,
+        "max_boot_aligned": max_boot_aligned,
+        "max_boot_raw": max_boot_raw,
+        "overlap_aligned": overlap_aligned,
+        "max_overlap_raw": max_overlap_raw,
+        "max_raw": min(max_boot_raw, max_overlap_raw),
+    }
 
 
 def cmd_inspect(args):
     data = Path(args.image).read_bytes()
     info = parse_boot(data)
+    limits = compute_limits(len(data), info, info["dt_size"])
     summary = {
         "file": str(args.image),
         "file_size": len(data),
@@ -106,7 +206,28 @@ def cmd_inspect(args):
         "dt_end": info["dt_end"],
         "trailing_size": len(info["trailing"]),
         "dt_sha256": sha256(info["dt"]),
+        "max_raw_image_limit": {
+            "max_raw_image_size": limits["max_raw"],
+            "max_boot_raw": limits["max_boot_raw"],
+            "max_overlap_raw": limits["max_overlap_raw"],
+            "max_boot_aligned": limits["max_boot_aligned"],
+            "overlap_aligned": limits["overlap_aligned"],
+        },
     }
+    try:
+        raw, arm64 = decode_kernel(info["kernel"], "kernel")
+    except ValueError as exc:
+        summary["kernel_format"] = "no-arm64"
+        summary["kernel_arm64_error"] = str(exc)
+    else:
+        summary["kernel_format"] = "arm64-gzip" if arm64["compressed"] else "arm64-raw"
+        summary["kernel_compressed_size"] = info["kernel_size"]
+        summary["kernel_raw_size"] = arm64["raw_size"]
+        summary["kernel_raw_sha256"] = arm64["raw_sha256"]
+        summary["image_magic"] = arm64["magic"]
+        summary["image_text_offset"] = "0x%x" % arm64["text_offset"]
+        summary["image_header_size"] = arm64["header_image_size"]
+        summary["image_flags"] = "0x%x" % arm64["flags"]
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 
@@ -115,12 +236,19 @@ def cmd_repack(args):
     stock = parse_boot(stock_data)
     kernel = Path(args.kernel).read_bytes()
     dt = Path(args.dt).read_bytes()
-    if not kernel:
-        raise ValueError("kernel vacio")
+    if not dt:
+        raise ValueError("dt vacio")
     if len(dt) < 12 or dt[:4] != b"QCDT":
         raise ValueError("el dt no es una imagen QCDT valida")
-    if len(dt) > stock["ramdisk_addr"] - stock["kernel_addr"]:
-        raise ValueError("dt demasiado grande")
+
+    raw_image, arm64 = decode_kernel(kernel, "kernel")
+    limits = compute_limits(len(stock_data), stock, len(dt))
+    if arm64["raw_size"] > limits["max_raw"]:
+        raise ValueError(
+            "Image crudo/descomprimido (%d bytes) supera el maximo empaquetable "
+            "(%d bytes): boot 16 MiB=%d, solape aboot=%d" %
+            (arm64["raw_size"], limits["max_raw"], limits["max_boot_raw"],
+             limits["max_overlap_raw"]))
 
     page = stock["page_size"]
     new_header = bytearray(stock["header_page"])
@@ -163,11 +291,22 @@ def cmd_repack(args):
     if new["cmdline"] != stock["cmdline"]:
         raise AssertionError("cmdline alterada")
 
+    # Verificacion final sobre la imagen ya empaquetada.
+    _, check = decode_kernel(new["kernel"], "kernel empaquetado")
+    if check["raw_sha256"] != arm64["raw_sha256"]:
+        raise AssertionError("el Image cambia al empaquetar")
+
     Path(args.output).write_bytes(out)
     print("OK: %s" % args.output)
     print("  tamano: %d bytes (relleno 0xFF: %d bytes)" %
           (len(out), len(out) - new["dt_end"]))
-    print("  kernel: %d bytes sha256 %s" % (len(kernel), sha256(kernel)))
+    print("  kernel: %d bytes%s sha256 %s" %
+          (len(kernel), " (gzip)" if arm64["compressed"] else "", sha256(kernel)))
+    print("  Image crudo: %d bytes sha256 %s (magic %s, text_offset 0x%x, flags 0x%x, header image_size %d)" %
+          (arm64["raw_size"], arm64["raw_sha256"], arm64["magic"],
+           arm64["text_offset"], arm64["flags"], arm64["header_image_size"]))
+    print("  limite Image crudo: %d bytes (boot 16 MiB: %d; solape aboot: %d)" %
+          (limits["max_raw"], limits["max_boot_raw"], limits["max_overlap_raw"]))
     print("  ramdisk: %d bytes sha256 %s (identico al stock)" %
           (new["ramdisk_size"], sha256(new["ramdisk"])))
     print("  dt: %d bytes sha256 %s" % (new["dt_size"], sha256(new["dt"])))
