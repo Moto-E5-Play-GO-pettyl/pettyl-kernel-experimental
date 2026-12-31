@@ -106,7 +106,7 @@ jobs:
             fi
             cp out/.config out/pettyl_gate.config
             echo "== Config gate (extracto) =="
-            grep -E '^(# )?CONFIG_(LOCALVERSION|ARM64|SMP|NR_CPUS|ARM_PSCI_FW|ARM_GIC|ARM_ARCH_TIMER|OF|ARCH_QCOM|ARCH_MSM89|MMI_DTB|PSTORE|PRINTK|RANDOMIZE_BASE|RELOCATABLE|DEBUG_ALIGN_RODATA|DEBUG_INFO|LTO|MODULES|COMPAT|SERIAL_MSM|CMDLINE)' out/.config | sort || true
+            grep -E '^(# )?CONFIG_(LOCALVERSION|ARM64|SMP|NR_CPUS|ARM_PSCI_FW|ARM_GIC|ARM_ARCH_TIMER|OF|ARCH_QCOM|ARCH_MSM89|MMI_DTB|PSTORE|PRINTK|RANDOMIZE_BASE|RELOCATABLE|DEBUG_ALIGN_RODATA|DEBUG_INFO|LTO|MODULES|COMPAT|SERIAL_MSM|CMDLINE|MISC_FILESYSTEMS)' out/.config | sort || true
           else
             python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
               arch/arm64/configs/pettyl_defconfig \
