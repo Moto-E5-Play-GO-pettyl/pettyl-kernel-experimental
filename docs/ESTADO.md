@@ -8,7 +8,7 @@ Actualizado: 31/12/2026
 |------|--------|-------|
 | Fase 0: base 3.18 + RC3/RC4/RC5 | Completada | RC3, RC4 y RC5 probadas en hardware; Droidspaces en modo Privilegiado funciona; RC5 confirma TUN/TAP funcional |
 | Fase 1: investigacion de bases | Completada | Elegida base 4.9.337; 4.19 como segunda etapa; ver `DECISIONES.md` |
-| Fase 2: bring-up minimo | En curso (exp-4 gate listo para hardware) | exp-3 compilado pero rechazado en hardware por solape de memoria; exp-4 minimo con pstore pendiente de prueba fisica |
+| Fase 2: bring-up minimo | En curso (exp-4 probado en hardware; falta capturar pstore con OrangeFox) | exp-3 rechazado por solape de memoria; exp-4 minimo se cuelga en el logo y aun no hay log de 4.9; siguiente prueba: leer ramoops desde OrangeFox recovery sin arrancar Android |
 | Fase 3: funcionalidad Android 10 + Droidspaces | Pendiente | |
 | Fase 4: pruebas y prerelease experimental | Pendiente | |
 
@@ -44,7 +44,7 @@ Actualizado: 31/12/2026
   - `fragments/pettyl-bringup.fragment`: 3 claves (`TOUCHSCREEN_FT5X06`, `SERIAL_MSM`, `SERIAL_MSM_CONSOLE`).
 - Notas de Kconfig 4.9: no existe `CONFIG_DEVPTS_MULTIPLE_INSTANCES` (newinstance de devpts es incondicional desde 4.7); no existe `CONFIG_NETFILTER_XT_TARGET_MASQUERADE` (se usan `IP_NF_TARGET_MASQUERADE` e `IP6_NF_TARGET_MASQUERADE`); el netlink de conntrack es `NF_CT_NETLINK`; no existe `FW_LOADER_COMPRESS`; `NETFILTER_XT_MATCH_OWNER` queda desactivado.
 - Touch: nodo `focaltech@38` con `compatible = "focaltech,5x06"` en `msm8917-pettyl-common.dtsi` (reguladores `pm8937_l10` y `pm8937_l5`, pines 64/65), enlazado a `ft5x06_ts.c`.
-- Logs: se quita `ramoops-annotate-size` del nodo reservado y se reescribe el nodo `ramoops` de `soc` con `reg` y propiedades estandar (`record-size`, `console-size`, `pmsg-size`) para que lo entienda `fs/pstore/ram.c` de 4.9. La zona `0xae000000` y el offset de consola coinciden con 3.18, por lo que la RC5/stock puede leer `/sys/fs/pstore/console-ramoops*` tras un intento de arranque de 4.9.
+- Logs: se quita `ramoops-annotate-size` del nodo reservado y se reescribe el nodo `ramoops` de `soc` con `reg` y propiedades estandar (`record-size`, `console-size`, `pmsg-size`) para que lo entienda `fs/pstore/ram.c` de 4.9. La zona `0xae000000` y el offset de consola coinciden con 3.18, por lo que un kernel 3.18 (RC5/stock/OrangeFox) que arranque justo despues puede leer `/sys/fs/pstore/console-ramoops` como `old_log`; si se deja arrancar Android, el buffer puede sobrescribirse o consumirse antes de leerlo.
 - `msm8917-pettyl-p0.dtb`: 207026 bytes; `dt.img` SHA-256 `f8f1d225a84cb9b3b77d3f72c5111688301a63fc31e293e507cf4fdff11e9b0d`.
 - `Image.gz`: 13595627 bytes, SHA-256 `b2f3bfb686149db32342cbb52dc9ee5355382ad1b62d8879ffe1c6a33743b8ee` (crece ~180 KB respecto a exp-1; quedan ~1.8 MB libres en la boot.img de 16 MiB).
 - `boot-pettyl-4.9-exp.img`: 16 MiB, cabecera/ramdisk/cmdline stock, kernel 4.9 y QCDT nuevos; SHA-256 `e13d35c4f27b30d75fc29e3ce6290bb64153e1bd7fa44c5a0b75a5df76c32083`.
@@ -67,9 +67,11 @@ Actualizado: 31/12/2026
   - `boot-pettyl-4.9-exp-4-gz.img`, 16 MiB: `kernel_size=830816` (gzip), SHA-256 `b84ba97427da5da13d3a2cbd93c782ebe18fede18cd34ceca782452e77f3a515` (alternativa si `aboot` no arranca la ruta cruda).
   - Ambos conservan cabecera, ramdisk (SHA-256 `03dfaf435d82a2a40349f41bd2fc020e19edd2bb11a971e3d46baf4f6cfd9b1e`) y cmdline del stock, con el kernel 4.9 y el `dt.img` nuevos. `SHA256SUMS` verificado completo sin discrepancias.
 - ramoops: ambos nodos (`/reserved-memory/ramoops_mem` y `/soc/ramoops`) usan `reg=0xae000000`, tamano `0x60000`, `record-size=0x3f800` (4.9 lo redondea a `0x20000`), `console-size=0x40000`, sin `pmsg-size` ni `annotate-size`. Layout resultante: dump en `0xae000000` (0x20000), consola en `0xae020000` (0x40000), total `0x60000`; no toca `0xae060000` (zona annotate de 3.18).
+- **Resultado fisico de exp-4 (31/12/2026):** el usuario flasheo `boot-pettyl-4.9-exp-4-raw.img` y `boot-pettyl-4.9-exp-4-gz.img`; con ambos el telefono se quedo en el logo de Motorola unos 5 minutos y no arranco. Despues volvio a fastboot, restauro la RC5 y arranco Android; `/sys/fs/pstore` solo mostro `annotate-ramoops-0`. Ese resultado no es concluyente: arrancar RC5/Android pudo sobrescribir o consumir el buffer de ramoops antes de leerlo.
 
 Pendiente:
 
-1. Gate temprano en hardware: flashear `boot-pettyl-4.9-exp-4-raw.img`; si no arranca, probar `boot-pettyl-4.9-exp-4-gz.img`. Volver a RC5/stock y leer `/sys/fs/pstore`. Pasos detallados en `docs/PRUEBA-GATE-ARM64.md`. Si `aboot` rechaza o cuelga ambos, replantear (valorar backport de cgroup v2 a 3.18 o ruta arm32).
-2. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
-3. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
+1. Gate temprano en hardware: repetir exp-4 y leer `/sys/fs/pstore` desde OrangeFox recovery **sin dejar arrancar Android ni RC5**. OrangeFox usa su propio kernel 3.18.115 con `PSTORE_RAM=y`, `PSTORE_CONSOLE=y`, ramoops compatible en `0xae000000` y `adbd` root; pasos detallados en `docs/PRUEBA-GATE-ARM64.md`.
+2. Si no aparece `console-ramoops` ni `dmesg-ramoops-0`: revisar la alineacion de carga arm64 (`0x80008000` frente a `0x80080000` esperado por `text_offset=0x80000`) y el camino `scm_elexec_call`/`update_ker_tags_rdisk_addr` de `aboot`; valorar backport de cgroup v2 a 3.18 o ruta arm32 si el gate arm64 no prospera.
+3. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
+4. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
