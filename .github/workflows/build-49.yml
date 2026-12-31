@@ -3,14 +3,27 @@ name: Build Linux 4.9 experimental (pettyl)
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: "Perfil: gate (arm64 minimo, raw+gz) o full (bring-up con Droidspaces)"
+        required: false
+        type: choice
+        options:
+          - gate
+          - full
+        default: gate
       build_kernel:
-        description: "Compilar tambien Image.gz (false = solo DTB)"
+        description: "Compilar tambien el kernel (false = solo DTB)"
         required: false
         type: choice
         options:
           - "true"
           - "false"
         default: "true"
+      label:
+        description: "Etiqueta del artefacto (ej. exp-4)"
+        required: false
+        type: string
+        default: exp-4
 
 permissions:
   contents: read
@@ -23,9 +36,22 @@ jobs:
       BOMB_REPO: https://github.com/Bomb-Projects/kernel_motorola_msm8937.git
       BOMB_COMMIT: efbb9137035c7a368dc69f4b545fd1edf79faca8
       STOCK_BOOT_SHA256: a776a545069435fe1564395d643e5a252e4d11c0f40ee2428869b12b39ea182a
+      PROFILE: ${{ inputs.profile }}
+      LABEL: ${{ inputs.label }}
     steps:
       - name: Checkout repositorio experimental
         uses: actions/checkout@v4
+
+      - name: Validar etiqueta del artefacto
+        run: |
+          set -euo pipefail
+          case "$LABEL" in
+            ''|*[!A-Za-z0-9._-]*)
+              echo "Etiqueta invalida: '$LABEL' (solo A-Z a-z 0-9 . _ -)"
+              exit 1
+              ;;
+          esac
+          echo "profile=$PROFILE label=$LABEL commit=$GITHUB_SHA"
 
       - name: Instalar dependencias del build
         run: |
@@ -61,27 +87,41 @@ jobs:
           cp -rv overlay/. bomb-4.9/
           git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0001-qcom-makefile-add-pettyl-dtb.patch"
 
-      - name: Aplicar fragmentos Kconfig (bring-up pettyl y Droidspaces)
-        run: |
-          set -euo pipefail
-          python3 tools/apply_kconfig_fragment.py \
-            bomb-4.9/arch/arm64/configs/pettyl_defconfig \
-            fragments/pettyl-bringup.fragment
-          python3 tools/apply_kconfig_fragment.py \
-            bomb-4.9/arch/arm64/configs/pettyl_defconfig \
-            fragments/droidspaces.fragment
-
-      - name: Configurar pettyl_defconfig y validar Kconfig resuelto
+      - name: Configurar Kconfig del perfil y validar el .config resuelto
         run: |
           set -euo pipefail
           export PATH="$PWD/clang/bin:$PATH"
           cd bomb-4.9
-          make O=out ARCH=arm64 CC=clang pettyl_defconfig
-          python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
-            out/.config "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
-          python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
-            out/.config "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
-          grep -E "PETTYL|ARCH_MSM89(17|37)|PINCTRL_MSM89(17|37)|LOCALVERSION|ANDROID_PARANOID_NETWORK|TOUCHSCREEN_FT5X06|SERIAL_MSM=|SERIAL_MSM_CONSOLE|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL|^CONFIG_(VETH|NF_TABLES|PID_NS|IPC_NS|CGROUP_DEVICE|CGROUP_NET_PRIO|IP_SET)=" out/.config || true
+          if [ "$PROFILE" = "gate" ]; then
+            make O=out ARCH=arm64 tinyconfig
+            python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+              out/.config "$GITHUB_WORKSPACE/fragments/pettyl-gate.fragment"
+            make O=out ARCH=arm64 olddefconfig
+            python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+              out/.config "$GITHUB_WORKSPACE/fragments/pettyl-gate.fragment"
+            if grep -qE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_LTO_CLANG|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_RANDOMIZE_BASE|CONFIG_COMPAT|CONFIG_ARCH_MSM8917|CONFIG_ARCH_MSM8937|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config; then
+              echo "ERROR: opcion no permitida activa en el perfil gate:"
+              grep -nE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_LTO_CLANG|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_RANDOMIZE_BASE|CONFIG_COMPAT|CONFIG_ARCH_MSM8917|CONFIG_ARCH_MSM8937|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config
+              exit 1
+            fi
+            cp out/.config out/pettyl_gate.config
+            echo "== Config gate (extracto) =="
+            grep -E '^(# )?CONFIG_(LOCALVERSION|ARM64|SMP|NR_CPUS|ARM_PSCI_FW|ARM_GIC|ARM_ARCH_TIMER|OF|ARCH_QCOM|ARCH_MSM89|MMI_DTB|PSTORE|PRINTK|RANDOMIZE_BASE|RELOCATABLE|DEBUG_ALIGN_RODATA|DEBUG_INFO|LTO|MODULES|COMPAT|SERIAL_MSM|CMDLINE)' out/.config | sort || true
+          else
+            python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+              arch/arm64/configs/pettyl_defconfig \
+              "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
+            python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+              arch/arm64/configs/pettyl_defconfig \
+              "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
+            make O=out ARCH=arm64 CC=clang pettyl_defconfig
+            python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+              out/.config "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
+            python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+              out/.config "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
+            cp out/.config out/pettyl_full.config
+            grep -E "PETTYL|ARCH_MSM89(17|37)|PINCTRL_MSM89(17|37)|LOCALVERSION|ANDROID_PARANOID_NETWORK|TOUCHSCREEN_FT5X06|SERIAL_MSM=|SERIAL_MSM_CONSOLE|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL|^CONFIG_(VETH|NF_TABLES|PID_NS|IPC_NS|CGROUP_DEVICE|CGROUP_NET_PRIO|IP_SET)=" out/.config || true
+          fi
 
       - name: Compilar DTB msm8917-pettyl-p0.dtb
         run: |
@@ -94,17 +134,23 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- LLVM=1 LLVM_IAS=1 dtbs
           ls -l out/arch/arm64/boot/dts/qcom/msm8917-pettyl-p0.dtb
 
-      - name: Compilar kernel Image.gz
+      - name: "Compilar kernel (gate: Image + Image.gz; full: Image.gz)"
         if: ${{ inputs.build_kernel == 'true' }}
         run: |
           set -euo pipefail
           export PATH="$PWD/clang/bin:$PATH"
           cd bomb-4.9
-          make -j"$(nproc)" O=out ARCH=arm64 CC=clang LD=ld.lld AS=llvm-as \
-            AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump \
-            STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- LLVM=1 LLVM_IAS=1 Image.gz
-          ls -l out/arch/arm64/boot/Image.gz
+          MAKE_ARGS=(O=out ARCH=arm64 CC=clang LD=ld.lld AS=llvm-as
+            AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump
+            STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- LLVM=1 LLVM_IAS=1)
+          if [ "$PROFILE" = "gate" ]; then
+            make -j"$(nproc)" "${MAKE_ARGS[@]}" Image Image.gz
+            ls -l out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz
+          else
+            make -j"$(nproc)" "${MAKE_ARGS[@]}" Image.gz
+            ls -l out/arch/arm64/boot/Image.gz
+          fi
 
       - name: Generar dt.img QCDT v3
         run: |
@@ -122,25 +168,59 @@ jobs:
             https://raw.githubusercontent.com/Moto-E5-Play-GO-pettyl/KenMendez-boot/main/boot.img
           echo "$STOCK_BOOT_SHA256  dist/boot-stock.img" | sha256sum -c -
 
-      - name: Empaquetar boot.img experimental
+      - name: Empaquetar boot.img experimental y verificar artefactos
         if: ${{ inputs.build_kernel == 'true' }}
         run: |
           set -euo pipefail
-          python3 tools/repack_boot_exp.py repack \
-            dist/boot-stock.img \
-            bomb-4.9/out/arch/arm64/boot/Image.gz \
-            dist/dt.img \
-            dist/boot-pettyl-4.9-exp.img
-          python3 tools/repack_boot_exp.py inspect dist/boot-pettyl-4.9-exp.img | tee dist/boot-pettyl-4.9-exp.json
-          cp bomb-4.9/out/.config dist/pettyl_defconfig.resolved
-          cp fragments/*.fragment dist/
-          cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
+          if [ "$PROFILE" = "gate" ]; then
+            gzip -dc bomb-4.9/out/arch/arm64/boot/Image.gz > dist/Image.from-gz
+            cmp dist/Image.from-gz bomb-4.9/out/arch/arm64/boot/Image
+            rm dist/Image.from-gz
+            RAW_BOOT="dist/boot-pettyl-4.9-${LABEL}-raw.img"
+            GZ_BOOT="dist/boot-pettyl-4.9-${LABEL}-gz.img"
+            python3 tools/repack_boot_exp.py repack \
+              dist/boot-stock.img \
+              bomb-4.9/out/arch/arm64/boot/Image \
+              dist/dt.img "$RAW_BOOT"
+            python3 tools/repack_boot_exp.py repack \
+              dist/boot-stock.img \
+              bomb-4.9/out/arch/arm64/boot/Image.gz \
+              dist/dt.img "$GZ_BOOT"
+            python3 tools/repack_boot_exp.py inspect "$RAW_BOOT" \
+              | tee "dist/boot-pettyl-4.9-${LABEL}-raw.json"
+            python3 tools/repack_boot_exp.py inspect "$GZ_BOOT" \
+              | tee "dist/boot-pettyl-4.9-${LABEL}-gz.json"
+            cp bomb-4.9/out/arch/arm64/boot/Image dist/Image
+            cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
+            cp bomb-4.9/out/pettyl_gate.config dist/pettyl_gate.config
+            cp fragments/pettyl-gate.fragment dist/
+          else
+            BOOT="dist/boot-pettyl-4.9-${LABEL}.img"
+            python3 tools/repack_boot_exp.py repack \
+              dist/boot-stock.img \
+              bomb-4.9/out/arch/arm64/boot/Image.gz \
+              dist/dt.img "$BOOT"
+            python3 tools/repack_boot_exp.py inspect "$BOOT" \
+              | tee "dist/boot-pettyl-4.9-${LABEL}.json"
+            cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
+            cp bomb-4.9/out/pettyl_full.config dist/pettyl_full.config
+            cp fragments/pettyl-bringup.fragment fragments/droidspaces.fragment dist/
+          fi
+          {
+            echo "repo=$GITHUB_REPOSITORY"
+            echo "commit=$GITHUB_SHA"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_number=$GITHUB_RUN_NUMBER"
+            echo "label=$LABEL"
+            echo "profile=$PROFILE"
+            echo "base_commit=$BOMB_COMMIT"
+          } > dist/BUILD-INFO.txt
           (cd dist && sha256sum * > SHA256SUMS)
           cat dist/SHA256SUMS
 
       - name: Publicar artefacto experimental
         uses: actions/upload-artifact@v4
         with:
-          name: pettyl-4.9-exp-${{ github.run_number }}
+          name: pettyl-4.9-${{ inputs.label }}
           path: dist/
           if-no-files-found: error
