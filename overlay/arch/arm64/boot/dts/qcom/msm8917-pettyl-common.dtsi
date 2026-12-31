@@ -280,21 +280,27 @@
 /*
  * Pstore/ramoops para Linux 4.9:
  * El driver fs/pstore/ram.c de 4.9 solo entiende las propiedades estandar
- * (reg, record-size, console-size, pmsg-size), no las android,ramoops-*.
- * El nodo ramoops_mem reservado mide 0xbf800 = record + console + pmsg;
- * se quita annotate-size para que las zonas entren exactas y se rellena el
- * nodo ramoops de soc con reg y propiedades estandar.
+ * (reg, record-size, console-size, ...), no las android,ramoops-*.
+ * 4.9 redondea record-size 0x3f800 a 0x20000 y calcula max_dump_cnt =
+ * (size - console) / record_size; con reg de 0x60000 y solo record+console
+ * queda 1 zona de dump en 0xae000000 (0x20000) y la consola en 0xae020000
+ * (0x40000), igual que la RC5 3.18. No se declara pmsg para no escribir en
+ * 0xae060000 (zona annotate de 3.18). El nodo reservado ramoops_mem es el
+ * que crea of_platform_default_populate_init y gana el probe; el nodo de
+ * soc se deja con los mismos valores por si cambia el orden.
  */
 &ramoops_mem {
 	/delete-property/ ramoops-annotate-size;
+	/delete-property/ pmsg-size;
+	reg = <0x0 0xae000000 0x0 0x60000>;
 };
 
 &soc {
 	ramoops {
-		reg = <0xae000000 0xbf800>;
+		reg = <0xae000000 0x60000>;
 		record-size = <0x3f800>;
 		console-size = <0x40000>;
-		pmsg-size = <0x40000>;
+		/delete-property/ pmsg-size;
 		/delete-property/ android,ramoops-buffer-start;
 		/delete-property/ android,ramoops-buffer-size;
 		/delete-property/ android,ramoops-console-size;
