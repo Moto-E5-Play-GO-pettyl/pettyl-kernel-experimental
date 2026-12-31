@@ -1,0 +1,38 @@
+# Perfil gate arm64 minimo de Linux 4.9 para pettyl (experimental).
+#
+# Se aplica sobre la salida de `make ARCH=arm64 tinyconfig` (no sobre
+# pettyl_defconfig) y CI verifica cada clave contra el .config resuelto.
+# Objetivo unico: que aboot cargue un Image arm64 por debajo del limite de
+# tamano y que el kernel llegue a registrar el console de pstore/ramoops.
+CONFIG_LOCALVERSION="-pettyl-gate"
+# CONFIG_LOCALVERSION_AUTO is not set
+
+# Consola de kernel y pstore; sin TTY/UART para no arrastrar drivers.
+CONFIG_PRINTK=y
+CONFIG_PRINTK_TIME=y
+CONFIG_PSTORE=y
+CONFIG_PSTORE_RAM=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_LZ4_COMPRESS=y
+# CONFIG_PSTORE_PMSG is not set
+# CONFIG_PSTORE_RAM_ANNOTATION_APPEND is not set
+
+# Nucleo arm64 minimo y plataforma Qualcomm solo para habilitar MMI_DTB.
+CONFIG_ARM64_4K_PAGES=y
+CONFIG_ARM64_VA_BITS_39=y
+CONFIG_SMP=y
+CONFIG_NR_CPUS=4
+CONFIG_ARM_PSCI_FW=y
+CONFIG_ARM_GIC=y
+CONFIG_ARM_ARCH_TIMER=y
+CONFIG_OF=y
+CONFIG_OF_EARLY_FLATTREE=y
+CONFIG_OF_RESERVED_MEM=y
+CONFIG_ARCH_QCOM=y
+CONFIG_MMI_DTB=y
+# CONFIG_ARCH_MSM8917 is not set
+# CONFIG_ARCH_MSM8937 is not set
+CONFIG_ARM64_ERRATUM_843419=y
+
+# Sin KASLR/relocatable para cargar en la direccion fija 0x80008000.
+# CONFIG_RANDOMIZE_BASE is not set
