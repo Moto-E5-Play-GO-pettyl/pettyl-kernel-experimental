@@ -6,16 +6,16 @@ Actualizado: 31/12/2026
 
 | Fase | Estado | Notas |
 |------|--------|-------|
-| Fase 0: base 3.18 + RC3/RC4/RC5 | Completada (RC5 pendiente de prueba fisica de TUN/TAP) | RC3 y RC4 probadas en hardware; Droidspaces en modo Privilegiado funciona; RC5 corrige TUN/TAP con symlink |
+| Fase 0: base 3.18 + RC3/RC4/RC5 | Completada | RC3, RC4 y RC5 probadas en hardware; Droidspaces en modo Privilegiado funciona; RC5 confirma TUN/TAP funcional |
 | Fase 1: investigacion de bases | Completada | Elegida base 4.9.337; 4.19 como segunda etapa; ver `DECISIONES.md` |
-| Fase 2: bring-up minimo | En curso (build exp-3 OK) | Kernel 4.9 arm64 con Droidspaces, touch y ramoops compilado; pendiente gate de arranque arm64 en hardware |
+| Fase 2: bring-up minimo | En curso (exp-4 gate listo para hardware) | exp-3 compilado pero rechazado en hardware por solape de memoria; exp-4 minimo con pstore pendiente de prueba fisica |
 | Fase 3: funcionalidad Android 10 + Droidspaces | Pendiente | |
 | Fase 4: pruebas y prerelease experimental | Pendiente | |
 
 ## Fase 0 (referencia)
 
 - Kernel actual estable: `KenKernel` 3.18.71 (`v1.0.3-KenKernel`).
-- Release de 3.18 en `KenMendez-boot` (antes `Moto-boot`): `v1.0.0-ttl-rc3` (probada en hardware), `v1.0.0-ttl-rc4` (corrige el panic al detener contenedores) y `v1.0.0-ttl-rc5` (22 assets, prerelease, corrige TUN/TAP con el symlink `/dev/net/tun -> ../tun`; pendiente de confirmacion en telefono).
+- Release de 3.18 en `KenMendez-boot` (antes `Moto-boot`): `v1.0.0-ttl-rc3` (probada en hardware), `v1.0.0-ttl-rc4` (corrige el panic al detener contenedores) y `v1.0.0-ttl-rc5` (22 assets, prerelease, corrige TUN/TAP con el symlink `/dev/net/tun -> ../tun`; confirmada por el usuario en hardware con TUN/TAP funcional).
 - Imagen recomendada para probar Droidspaces en 3.18: `boot-kenkernel-ttl-magisk30.7.img` de la RC5.
 - Confirmado en telefono: arranca, backend de Droidspaces se instala, kernel `3.18.71-KenKernel`.
 - Limitacion confirmada en la app: `Unprivileged: Not available. This kernel has no cgroup v2.`
@@ -48,11 +48,28 @@ Actualizado: 31/12/2026
 - `msm8917-pettyl-p0.dtb`: 207026 bytes; `dt.img` SHA-256 `f8f1d225a84cb9b3b77d3f72c5111688301a63fc31e293e507cf4fdff11e9b0d`.
 - `Image.gz`: 13595627 bytes, SHA-256 `b2f3bfb686149db32342cbb52dc9ee5355382ad1b62d8879ffe1c6a33743b8ee` (crece ~180 KB respecto a exp-1; quedan ~1.8 MB libres en la boot.img de 16 MiB).
 - `boot-pettyl-4.9-exp.img`: 16 MiB, cabecera/ramdisk/cmdline stock, kernel 4.9 y QCDT nuevos; SHA-256 `e13d35c4f27b30d75fc29e3ce6290bb64153e1bd7fa44c5a0b75a5df76c32083`.
-- Artefacto CI: `pettyl-4.9-exp-3` en el run `52915044088` (no es release). El `SHA256SUMS` de exp-3 incluye una linea de `Image.gz` que no se subio al artefacto; el workflow ya se corrigio para copiar `Image.gz` a `dist/` en los proximos builds.
-- Reproducible con `.github/workflows/build-49.yml` (`workflow_dispatch`).
+- Artefacto CI: `pettyl-4.9-exp-3` en el run `52915044088` (no es release). El `SHA256SUMS` de exp-3 incluye una linea de `Image.gz` que no se subio al artefacto; el workflow ya se corrigio para copiar `Image.gz` a `dist/`.
+- **Resultado fisico de exp-3:** el usuario lo flasheo y el telefono se quedo 10 minutos en el logo de Motorola; volvio a fastboot y restauro la RC5. No hubo logs utiles (`/sys/fs/pstore` solo tenia `annotate-ramoops-0` vacio).
+- **Causa del fallo de exp-3:** `deploy_kernel` de `aboot` carga el kernel en `kernel_addr=0x80008000` y comprueba solape usando el tamano real (o descomprimido en ruta gzip) alineado a pagina, no `image_size` de la cabecera arm64. El `Image` descomprimido de exp-3 ocupaba 40112640 bytes y el ramdisk empieza en `0x81000000`; el hueco maximo sin solape es 16744448 bytes (y el limite de empaquetado en 16 MiB es 15493120 bytes). exp-3 se solapaba con el ramdisk, asi que nunca llego a ejecutarse.
+
+### Build exp-4 gate (run `53007927473`, commit `ca79095`)
+
+- Perfil `gate` (`profile=gate` en `.github/workflows/build-49.yml`): `make ARCH=arm64 tinyconfig` + `fragments/pettyl-gate.fragment` + `olddefconfig`; 36 claves verificadas contra el `.config` resuelto.
+- Objetivo: kernel 4.9 arm64 minimo que quepa en el hueco de `deploy_kernel` y que registre pstore/ramoops para dejar evidencia aunque no haya display, touch ni UART.
+- Configuracion resuelta relevante: `CONFIG_ARM64=y`, `SMP=y`, `NR_CPUS=4`, `ARCH_QCOM=y`, `MMI_DTB=y`, `COMMON_CLK_MSM=y`, `DEBUG_FS=y`, `REGULATOR=y`, `RESET_CONTROLLER=y`, `PSTORE=y`, `PSTORE_RAM=y`, `PSTORE_CONSOLE=y`, `PSTORE_LZ4_COMPRESS=y`, `MISC_FILESYSTEMS=y`; `RANDOMIZE_BASE`, `LTO_CLANG`, `MODULES`, `COMPAT`, `DEBUG_INFO`, `KALLSYMS`, `DEBUG_ALIGN_RODATA`, `PSTORE_PMSG` y `PSTORE_RAM_ANNOTATION_APPEND` desactivados.
+- Ajustes necesarios en el fragmento gate por dependencias que el codigo Moto 4.9 usa sin guardas: `CONFIG_SUSPEND=y` (smp.c), `CONFIG_NO_HZ_IDLE=y` (fair.c/NO_HZ_COMMON), `CONFIG_SCHED_WALT=y` (fair.c), `CONFIG_BUG=y` (walt.c/`__WARN_printf`), `CONFIG_COMMON_CLK_MSM=y` (clk_* que necesita PM_OPP/clock_ops), `CONFIG_DEBUG_FS=y` + `CONFIG_REGULATOR=y` + `CONFIG_RESET_CONTROLLER=y` (dependencias de COMMON_CLK_MSM) y `CONFIG_FUTEX=y` (selecciona el invisible `RT_MUTEXES`, usado por clock-rpm.c).
+- DTB `msm8917-pettyl-p0.dtb`: 206984 bytes, SHA-256 `d68e6d385c6829658ab3889014019ec05572e883006675a804997317c101a9ae`; `dt.img` QCDT v3: 210944 bytes, SHA-256 `e3e7196a632b23b70883f3a230272d685caa9bdc6f2543be241a0e499534924a`.
+- `Image` crudo: 1886232 bytes, SHA-256 `8514e42dce6202d432aa12f6b926542fb5c241c88ab3684475d549e60286e08d`; cabecera `ARMd` en `0x38`, `text_offset=0x80000`, `flags=0xa`, `image_size=2125824`.
+- `Image.gz`: 830816 bytes, SHA-256 `e2b3141b82c3d65dd7c9efa63c1746c76f233fde1b663e575246e07392360776`; descomprime exactamente al `Image` anterior.
+- Limites calculados por `tools/repack_boot_exp.py`: 15493120 bytes (16 MiB con ramdisk/dt) y 16744448 bytes (solape con `aboot`). El `Image` crudo de exp-4 queda muy por debajo de ambos.
+- Artefacto CI `pettyl-4.9-exp-4` (run `53007927473`, artifact id `18346599263`; no es release):
+  - `boot-pettyl-4.9-exp-4-raw.img`, 16 MiB: `kernel_size=1886232`, SHA-256 `b1bff682e58927591f9dbfec9f0cedf7f4ba31410fa7c505adaa8b245f350707` (probar primero).
+  - `boot-pettyl-4.9-exp-4-gz.img`, 16 MiB: `kernel_size=830816` (gzip), SHA-256 `b84ba97427da5da13d3a2cbd93c782ebe18fede18cd34ceca782452e77f3a515` (alternativa si `aboot` no arranca la ruta cruda).
+  - Ambos conservan cabecera, ramdisk (SHA-256 `03dfaf435d82a2a40349f41bd2fc020e19edd2bb11a971e3d46baf4f6cfd9b1e`) y cmdline del stock, con el kernel 4.9 y el `dt.img` nuevos. `SHA256SUMS` verificado completo sin discrepancias.
+- ramoops: ambos nodos (`/reserved-memory/ramoops_mem` y `/soc/ramoops`) usan `reg=0xae000000`, tamano `0x60000`, `record-size=0x3f800` (4.9 lo redondea a `0x20000`), `console-size=0x40000`, sin `pmsg-size` ni `annotate-size`. Layout resultante: dump en `0xae000000` (0x20000), consola en `0xae020000` (0x40000), total `0x60000`; no toca `0xae060000` (zona annotate de 3.18).
 
 Pendiente:
 
-1. Gate temprano: flashear `boot-pettyl-4.9-exp.img` y comprobar si el bootloader de `pettyl` acepta y arranca un kernel **arm64** (las bases 4.9/4.19 son arm64; el stock es arm32). Pasos detallados en `docs/PRUEBA-GATE-ARM64.md`. Si el bootloader lo rechaza, replantear (valorar backport de cgroup v2 a 3.18 o ruta arm32).
+1. Gate temprano en hardware: flashear `boot-pettyl-4.9-exp-4-raw.img`; si no arranca, probar `boot-pettyl-4.9-exp-4-gz.img`. Volver a RC5/stock y leer `/sys/fs/pstore`. Pasos detallados en `docs/PRUEBA-GATE-ARM64.md`. Si `aboot` rechaza o cuelga ambos, replantear (valorar backport de cgroup v2 a 3.18 o ruta arm32).
 2. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
 3. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
