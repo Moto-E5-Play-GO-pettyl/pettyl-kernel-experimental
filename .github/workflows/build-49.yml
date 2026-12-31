@@ -95,6 +95,7 @@ jobs:
           cp -rv overlay/. bomb-4.9/
           git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0001-qcom-makefile-add-pettyl-dtb.patch"
           git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0002-arm64-head-pettyl-early-checkpoints.patch"
+          git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0003-usb-stub-bam-disable-enable-static-inline.patch"
 
       - name: Configurar Kconfig del perfil y validar el .config resuelto
         run: |
@@ -381,6 +382,7 @@ jobs:
             echo "profile=$PROFILE"
             echo "base_commit=$BOMB_COMMIT"
             echo "patch_0002=0002-arm64-head-pettyl-early-checkpoints.patch"
+            echo "patch_0003=0003-usb-stub-bam-disable-enable-static-inline.patch"
             if [ "$PROFILE" = "full-min" ]; then
               echo "image_bytes=$(stat -c%s dist/Image)"
               echo "limit_bytes=16744448"
