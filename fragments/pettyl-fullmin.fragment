@@ -49,6 +49,9 @@ CONFIG_CC_OPTIMIZE_FOR_SIZE=y
 # Se conserva DEBUG_FS porque COMMON_CLK_MSM compila clock-debug.c.
 CONFIG_DEBUG_FS=y
 # Sin Smack: Android usa SELinux.
+# SECURITY_NETWORK explicito: en full lo seleccionaba Smack; sin el,
+# SELinux (que depende de SECURITY_NETWORK) y NETWORK_SECMARK se apagan.
+CONFIG_SECURITY_NETWORK=y
 # CONFIG_SECURITY_SMACK is not set
 # Pstore/Ramoops se conserva para el ultimo console; sin pmsg/annotate.
 # CONFIG_PSTORE_PMSG is not set
