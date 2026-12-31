@@ -262,7 +262,18 @@ def cmd_repack(args):
 
     raw_image, arm64 = decode_kernel(kernel, "kernel")
     limits = compute_limits(len(stock_data), stock, len(dt))
-    if arm64["raw_size"] > limits["max_raw"]:
+    if arm64["compressed"]:
+        # El gzip ocupa el hueco de la boot.img; el descomprimido solo debe
+        # caber en la RAM hasta el DTB/ramdisk que fija aboot.
+        if len(kernel) > limits["max_boot_raw"]:
+            raise ValueError(
+                "kernel gzip (%d bytes) no cabe en la boot.img de 16 MiB "
+                "(maximo %d bytes)" % (len(kernel), limits["max_boot_raw"]))
+        if arm64["raw_size"] > limits["max_overlap_raw"]:
+            raise ValueError(
+                "Image descomprimido (%d bytes) supera el solape real de aboot "
+                "(%d bytes)" % (arm64["raw_size"], limits["max_overlap_raw"]))
+    elif arm64["raw_size"] > limits["max_raw"]:
         raise ValueError(
             "Image crudo/descomprimido (%d bytes) supera el maximo empaquetable "
             "(%d bytes): boot 16 MiB=%d, solape aboot=%d" %
