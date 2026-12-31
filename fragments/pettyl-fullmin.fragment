@@ -124,7 +124,6 @@ CONFIG_NETFILTER_XT_TARGET_HL=y
 # Extras de netfilter/xt que no exige el contrato Droidspaces ni el TTL fix.
 # Se conservan los matches/targets del fragmento Droidspaces, IP_SET, el base
 # de iptables/nftables y las funciones usadas por Android netd.
-# CONFIG_NF_CONNTRACK_SECMARK is not set
 # CONFIG_NETFILTER_XT_TARGET_CLASSIFY is not set
 # CONFIG_NETFILTER_XT_TARGET_CONNMARK is not set
 # CONFIG_NETFILTER_XT_TARGET_IDLETIMER is not set
@@ -134,7 +133,6 @@ CONFIG_NETFILTER_XT_TARGET_HL=y
 # CONFIG_NETFILTER_XT_TARGET_TEE is not set
 # CONFIG_NETFILTER_XT_TARGET_TPROXY is not set
 # CONFIG_NETFILTER_XT_TARGET_TRACE is not set
-# CONFIG_NETFILTER_XT_TARGET_SECMARK is not set
 # CONFIG_NETFILTER_XT_MATCH_CONNLIMIT is not set
 # CONFIG_NETFILTER_XT_MATCH_CONNMARK is not set
 # CONFIG_NETFILTER_XT_MATCH_DSCP is not set
@@ -251,7 +249,12 @@ CONFIG_TOUCHSCREEN_FT5X06=y
 # Fingerprint/UINPUT no son necesarios para el bring-up.
 # CONFIG_INPUT_EGISTEC_FPS is not set
 # CONFIG_INPUT_UINPUT is not set
-# LEDs no esenciales (se conserva LEDS_CLASS, LEDS_QPNP y LEDS_QPNP_WLED).
+# LED core/clase explicitos: en full los seleccionaba el driver de camara
+# (MEDIA_SUPPORT) o HID; al apagarlos hay que pedirlos para el backlight WLED
+# del panel (LEDS_QPNP_WLED).
+CONFIG_NEW_LEDS=y
+CONFIG_LEDS_CLASS=y
+# LEDs no esenciales (se conserva LEDS_QPNP y LEDS_QPNP_WLED del panel).
 # CONFIG_LEDS_ATC is not set
 # CONFIG_LEDS_QTI_TRI_LED is not set
 # CONFIG_LEDS_QPNP_FLASH is not set
