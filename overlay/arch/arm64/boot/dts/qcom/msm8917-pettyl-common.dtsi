@@ -276,3 +276,31 @@
 		};
 	};
 };
+
+/*
+ * Pstore/ramoops para Linux 4.9:
+ * El driver fs/pstore/ram.c de 4.9 solo entiende las propiedades estandar
+ * (reg, record-size, console-size, pmsg-size), no las android,ramoops-*.
+ * El nodo ramoops_mem reservado mide 0xbf800 = record + console + pmsg;
+ * se quita annotate-size para que las zonas entren exactas y se rellena el
+ * nodo ramoops de soc con reg y propiedades estandar.
+ */
+&ramoops_mem {
+	/delete-property/ ramoops-annotate-size;
+};
+
+&soc {
+	ramoops {
+		reg = <0xae000000 0xbf800>;
+		record-size = <0x3f800>;
+		console-size = <0x40000>;
+		pmsg-size = <0x40000>;
+		/delete-property/ android,ramoops-buffer-start;
+		/delete-property/ android,ramoops-buffer-size;
+		/delete-property/ android,ramoops-console-size;
+		/delete-property/ android,ramoops-record-size;
+		/delete-property/ android,ramoops-annotate-size;
+		/delete-property/ android,ramoops-dump-oops;
+		/delete-property/ linux,contiguous-region;
+	};
+};
