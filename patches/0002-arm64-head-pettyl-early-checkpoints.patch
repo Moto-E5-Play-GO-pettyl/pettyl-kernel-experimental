@@ -1,0 +1,110 @@
+diff --git a/arch/arm64/kernel/head.S b/arch/arm64/kernel/head.S
+index 2080419..eaf1106 100644
+--- a/arch/arm64/kernel/head.S
++++ b/arch/arm64/kernel/head.S
+@@ -44,6 +44,38 @@
+ 
+ #define __PHYS_OFFSET	(KERNEL_START - TEXT_OFFSET)
+ 
++/*
++ * pettyl: checkpoints tempranos del arranque arm64 experimental.
++ *
++ * Escribe en la consola del persistent_ram_buffer de ramoops
++ * (0xae020000): sig=0x43474244 (DBGC) en +0, start=0 en +4, size=N en
++ * +8 y datos en +12. Los datos son el prefijo "PT49" seguido de una
++ * linea "X\n" por checkpoint alcanzado. 3.18/OrangeFox y 4.9 leen esta
++ * misma cabecera y exponen los datos como console-ramoops.
++ *
++ * Usa solo x9 y x10 (llamador); no altera x0..x3, x21, x23 ni x28.
++ * Antes de la MMU la direccion es fisica; tras la MMU se usa el mapeo
++ * identidad de 0xae000000 que anade __create_page_tables.
++ */
++	.macro	pettyl_mark idx, ch
++	movz	x9, #0xae02, lsl #16		// x9 = 0xae020000 (consola ramoops)
++	movz	w10, #0x4244			// "DB"...
++	movk	w10, #0x4347, lsl #16		// ..."GC" = 0x43474244
++	str	w10, [x9]			// sig
++	str	wzr, [x9, #4]			// start = 0
++	mov	w10, #(6 + \idx * 2)		// bytes de datos
++	str	w10, [x9, #8]
++	movz	w10, #0x5450			// "PT"
++	movk	w10, #0x3934, lsl #16		// "49"
++	str	w10, [x9, #12]			// prefijo fijo "PT49"
++	mov	w10, #\ch
++	strb	w10, [x9, #(16 + \idx * 2)]
++	mov	w10, #10			// '\n'
++	strb	w10, [x9, #(17 + \idx * 2)]
++	dc	civac, x9
++	dsb	sy
++	.endm
++
+ #if (TEXT_OFFSET & 0xfff) != 0
+ #error TEXT_OFFSET must be at least 4KB aligned
+ #elif (PAGE_OFFSET & 0x1fffff) != 0
+@@ -221,12 +253,17 @@ efi_header_end:
+ 	 *                                        current RELR displacement
+ 	 */
+ ENTRY(stext)
++	pettyl_mark 0, 0x53			// 'S': entrada en stext
+ 	bl	preserve_boot_args
++	pettyl_mark 1, 0x50			// 'P': preserve_boot_args
+ 	bl	el2_setup			// Drop to EL1, w0=cpu_boot_mode
++	pettyl_mark 2, 0x45			// 'E': el2_setup
+ 	adrp	x23, __PHYS_OFFSET
+ 	and	x23, x23, MIN_KIMG_ALIGN - 1	// KASLR offset, defaults to 0
+ 	bl	set_cpu_boot_mode_flag
++	pettyl_mark 3, 0x42			// 'B': boot mode flag
+ 	bl	__create_page_tables
++	pettyl_mark 4, 0x54			// 'T': page tables
+ 	/*
+ 	 * The following calls CPU setup code, see arch/arm64/mm/proc.S for
+ 	 * details.
+@@ -234,6 +271,7 @@ ENTRY(stext)
+ 	 * the TCR will have been set.
+ 	 */
+ 	bl	__cpu_setup			// initialise processor
++	pettyl_mark 5, 0x43			// 'C': cpu setup
+ 	b	__primary_switch
+ ENDPROC(stext)
+ 
+@@ -395,6 +433,16 @@ __create_page_tables:
+ 	adr_l	x6, __idmap_text_end		// __pa(__idmap_text_end)
+ 	create_block_map x0, x7, x3, x5, x6
+ 
++	/*
++	 * pettyl: mapea 2 MiB de ramoops (0xae000000) en el idmap para que
++	 * los checkpoints puedan escribir tras activar la MMU. Comparte la
++	 * entrada PGD de __idmap_text_start (0x80000000..0xbfffffff).
++	 */
++	mov_q	x3, 0xae000000
++	mov_q	x5, 0xae000000
++	mov_q	x6, 0xae1fffff
++	create_block_map x0, x7, x3, x5, x6
++
+ 	/*
+ 	 * Map the kernel image (starting with PHYS_OFFSET).
+ 	 */
+@@ -428,6 +476,7 @@ ENDPROC(__create_page_tables)
+  *   x0 = __PHYS_OFFSET
+  */
+ __primary_switched:
++	pettyl_mark 7, 0x48			// 'H': ejecutando en VA alta
+ 	adrp	x4, init_thread_union
+ 	add	sp, x4, #THREAD_SIZE
+ 	adr_l	x5, init_task
+@@ -469,6 +518,7 @@ __primary_switched:
+ 	ret					// to __primary_switch()
+ 0:
+ #endif
++	pettyl_mark 8, 0x4b			// 'K': justo antes de start_kernel
+ 	b	start_kernel
+ ENDPROC(__primary_switched)
+ 
+@@ -741,6 +791,7 @@ ENTRY(__enable_mmu)
+ 	isb
+ 	msr	sctlr_el1, x0
+ 	isb
++	pettyl_mark 6, 0x56			// 'V': MMU activada, aun en idmap
+ 	/*
+ 	 * Invalidate the local I-cache so that any instructions fetched
+ 	 * speculatively from the PoC are discarded, since they may have
