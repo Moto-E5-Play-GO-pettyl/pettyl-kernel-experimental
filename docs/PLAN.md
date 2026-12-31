@@ -37,6 +37,7 @@ Criterios de salida:
    - exp-3 (perfil `full`, 4.9 con Droidspaces) se compilo pero no arranco: el `Image` descomprimido (40112640 bytes) solapaba el ramdisk en `aboot`.
    - exp-4 (perfil `gate` minimo con pstore) compilo con `Image` crudo de 1886232 bytes y dos imagenes (`-raw.img` y `-gz.img`); probado en hardware (31/12/2026), ambas se cuelgan en el logo sin arrancar. El desensamblado de `aboot` confirmo que carga en `0x80080000` y que la cabecera era correcta (`docs/ARRANQUE-ABOOT-ARM64.md`).
    - exp-5 (run `53024080020`, commit `5eb75d8`) anade checkpoints `PT49` en `head.S` (parche 0002) y `dump-pstore.zip` para capturar `/sys/fs/pstore` desde OrangeFox sin comandos; pendiente de prueba fisica en hardware.
+   - full-min (run `53030112640`, commit `c30471b`) reduce el kernel 4.9 de bring-up Android 10 + Droidspaces para que el `Image` quepa en <=16744448 bytes: fragmento `fragments/pettyl-fullmin.fragment`, empaquetado `Image.gz`, medicion en `size-report.txt` y validacion de 45 claves criticas. Pendiente de resultado de compilacion/prueba fisica.
 
 Criterios de salida:
 
