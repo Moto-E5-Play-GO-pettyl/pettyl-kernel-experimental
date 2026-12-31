@@ -8,7 +8,7 @@ Actualizado: 31/12/2026
 |------|--------|-------|
 | Fase 0: base 3.18 + RC3/RC4/RC5 | Completada | RC3, RC4 y RC5 probadas en hardware; Droidspaces en modo Privilegiado funciona; RC5 confirma TUN/TAP funcional |
 | Fase 1: investigacion de bases | Completada | Elegida base 4.9.337; 4.19 como segunda etapa; ver `DECISIONES.md` |
-| Fase 2: bring-up minimo | En curso (exp-4 probado en hardware; falta capturar pstore con OrangeFox) | exp-3 rechazado por solape de memoria; exp-4 minimo se cuelga en el logo y aun no hay log de 4.9; siguiente prueba: leer ramoops desde OrangeFox recovery sin arrancar Android |
+| Fase 2: bring-up minimo | En curso (exp-5 compilado; pendiente prueba fisica) | exp-3 rechazado por solape de memoria; exp-4 minimo se cuelga en el logo sin log visible; exp-5 anade checkpoints `PT49` en `head.S` y `dump-pstore.zip` para capturar pstore desde OrangeFox sin comandos |
 | Fase 3: funcionalidad Android 10 + Droidspaces | Pendiente | |
 | Fase 4: pruebas y prerelease experimental | Pendiente | |
 
@@ -69,9 +69,31 @@ Actualizado: 31/12/2026
 - ramoops: ambos nodos (`/reserved-memory/ramoops_mem` y `/soc/ramoops`) usan `reg=0xae000000`, tamano `0x60000`, `record-size=0x3f800` (4.9 lo redondea a `0x20000`), `console-size=0x40000`, sin `pmsg-size` ni `annotate-size`. Layout resultante: dump en `0xae000000` (0x20000), consola en `0xae020000` (0x40000), total `0x60000`; no toca `0xae060000` (zona annotate de 3.18).
 - **Resultado fisico de exp-4 (31/12/2026):** el usuario flasheo `boot-pettyl-4.9-exp-4-raw.img` y `boot-pettyl-4.9-exp-4-gz.img`; con ambos el telefono se quedo en el logo de Motorola unos 5 minutos y no arranco. Despues volvio a fastboot, restauro la RC5 y arranco Android; `/sys/fs/pstore` solo mostro `annotate-ramoops-0`. Ese resultado no es concluyente: arrancar RC5/Android pudo sobrescribir o consumir el buffer de ramoops antes de leerlo.
 
+### Build exp-5 gate con checkpoints y dump-pstore (run `53024080020`, commit `5eb75d8`)
+
+- **Hallazgos de aboot (31/12/2026):** desensamblado de `aboot.img` y `sbl1.img` reales; detalle en [`docs/ARRANQUE-ABOOT-ARM64.md`](ARRANQUE-ABOOT-ARM64.md).
+  - `get_ddr_start()` devuelve `0x80000000` (tabla SMEM de particiones de RAM).
+  - Para ARM64, `update_ker_tags_rdisk_addr()` ignora `kernel_addr`/`ramdisk_addr`/`tags_addr` de la cabecera y fija `kernel_addr=0x80080000`, `ramdisk_addr=0x83600000`, `tags_addr=0x83400000`. `deploy_kernel()` copia el `Image` (descomprimido si es gzip) a `0x80080000` y detecta `ARMd` en `+0x38`. Por tanto la cabecera `kernel_addr=0x80008000` de exp-4 no era la causa del fallo.
+  - `boot_linux()` llama a `scm_elexec_call(0x80080000, 0x83400000)`, que rellena `el1_system_param` en `0x8f701000` (`+0x00` DTB, `+0x48` entrada) y ejecuta `scm_call2` con FID `0x0200010f`, arginfo `0x12`, buffer `0x8f701000`, tamano `0x50` (o la ruta legacy `scm_call(1, 0xf, ...)` si `is_scm_armv8_support()` es 0). Si el SMC retorna, imprime `Failed to jump to kernel` y entra en `ASSERT(0)` en `platform/msm_shared/scm.c:1092`.
+  - SBL1 arranca QSEE/TZ en AArch64 (`qsee_jump_func` con modo 2 -> `boot_switch_to_aarch64` en `0x220570`), evidencia estructural de TZ AArch64; falta confirmar en el TZ de pettyl que `0x0200010f` este disponible (sonda LKM o particion `tz`).
+- **Camino de exp-5:** mismo perfil `gate` y mismas direcciones de carga que exp-4, mas:
+  - `patches/0002-arm64-head-pettyl-early-checkpoints.patch`: macro `pettyl_mark` en `head.S` que escribe en la consola de ramoops (`0xae020000`) cabecera `DBGC` + datos `PT49S\n...` con checkpoints `S,P,E,B,T,C,V,H,K`; mapeo identidad extra de 2 MiB en `0xae000000` para poder escribir tras activar la MMU.
+  - `tools/make_dump_pstore_zip.py`: genera `dump-pstore.zip` (flashable OrangeFox/TWRP con `#MAGISK`), copia `/sys/fs/pstore/*` y diagnostico a `/sdcard/pstore-4.9/` y `/cache/pstore-4.9/` sin comandos manuales.
+  - `tools/repack_boot_exp.py`: limite de solape con direcciones reales de aboot: `max_raw` = 15493120 bytes (limite de la boot.img de 16 MiB con el dt de 210944 bytes); solape aboot = 54001664 bytes (tags `0x83400000` - kernel `0x80080000`).
+- Parche 0002 aplicado limpiamente en CI (`Applied patch arch/arm64/kernel/head.S cleanly`); las instrucciones del checkpoint (`mov x9, #0xae020000`, `mov w10, #0x4244`, `movk w10, #0x4347`, ...) estan presentes en el `Image` de exp-5.
+- Artefacto CI `pettyl-4.9-exp-5` (run `53024080020`, artifact id `18354970793`, commit `5eb75d8f50d8c2486735c75012212250384a9681`; no es release):
+  - `Image`: 1886232 bytes, SHA-256 `591883fcdc794cf71f64a687431dfcca8e116194366d9a169f1685a0d2b8f315`; `ARMd`, `text_offset=0x80000`, `flags=0xa`, `image_size=2125824`.
+  - `Image.gz`: 830740 bytes, SHA-256 `bd5dabdc2bf5bda962a27d1ac09ff7f2ebb1fe101621012842a61cae51b115db`; descomprime exactamente al `Image` anterior.
+  - `dt.img`: 210944 bytes, SHA-256 `e3e7196a632b23b70883f3a230272d685caa9bdc6f2543be241a0e499534924a`; `msm8917-pettyl-p0.dtb`: 206984 bytes, SHA-256 `d68e6d385c6829658ab3889014019ec05572e883006675a804997317c101a9ae`.
+  - `boot-pettyl-4.9-exp-5-raw.img`: 16 MiB, SHA-256 `27ea91b3c5de046ce13533b270d0f278cf66df1bbedf0f9ebac5d79412411b09`; `boot-pettyl-4.9-exp-5-gz.img`: 16 MiB, SHA-256 `55a0ec54603cb57fad733ca584ab07e3241ba8a76d8e9b14739925961f1e3208`. Ambos con cabecera, ramdisk y cmdline stock.
+  - `dump-pstore.zip`: 1353 bytes, SHA-256 `74d150549d56f8f4b6acefbb1f85104d711f80d1213d549a93a69183a501b045`; `SHA256SUMS` verificado completo.
+- **Pendiente de prueba fisica:** flashear `boot-pettyl-4.9-exp-5-raw.img`, esperar 1-2 min, entrar a OrangeFox sin arrancar Android, flashear `dump-pstore.zip` y enviar `/sdcard/pstore-4.9/` tras restaurar RC5/stock. Pasos e interpretacion en [`docs/PRUEBA-GATE-ARM64.md`](PRUEBA-GATE-ARM64.md).
+
 Pendiente:
 
-1. Gate temprano en hardware: repetir exp-4 y leer `/sys/fs/pstore` desde OrangeFox recovery **sin dejar arrancar Android ni RC5**. OrangeFox usa su propio kernel 3.18.115 con `PSTORE_RAM=y`, `PSTORE_CONSOLE=y`, ramoops compatible en `0xae000000` y `adbd` root; pasos detallados en `docs/PRUEBA-GATE-ARM64.md`.
-2. Si no aparece `console-ramoops` ni `dmesg-ramoops-0`: revisar la alineacion de carga arm64 (`0x80008000` frente a `0x80080000` esperado por `text_offset=0x80000`) y el camino `scm_elexec_call`/`update_ker_tags_rdisk_addr` de `aboot`; valorar backport de cgroup v2 a 3.18 o ruta arm32 si el gate arm64 no prospera.
-3. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
-4. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
+1. Gate temprano en hardware con exp-5: flashear `boot-pettyl-4.9-exp-5-raw.img` (o `-gz.img`), capturar pstore desde OrangeFox con `dump-pstore.zip` **sin dejar arrancar Android ni RC5**, y revisar `console-ramoops`/`dmesg-ramoops-0` por marcadores `PT49`; pasos detallados en `docs/PRUEBA-GATE-ARM64.md`.
+2. Si `console-ramoops` no contiene `PT49`: el fallo esta antes de `stext` (SCM/TZ, carga o DTB). Siguiente via: sonda LKM en 3.18 (`is_scm_armv8`, `scm_is_call_available`, `scm_get_version`) y/o extraer la particion `tz` con root para confirmar AArch64 y soporte de `0x0200010f`; valorar backport de cgroup v2 a 3.18 o ruta arm32 si el gate arm64 no prospera.
+3. Si `console-ramoops` contiene `PT49`: anadir checkpoints en C/`start_kernel` o activar `earlycon`/log para localizar el fallo segun la ultima marca alcanzada.
+4. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
+5. Perfil `full` 4.9 reducido a <=15493120 bytes (el `Image` de exp-3 mide 40112640 bytes; hay que recortar drivers/opciones para que quepa en la boot.img de 16 MiB).
+6. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
