@@ -31,6 +31,9 @@ CONFIG_OF=y
 CONFIG_OF_EARLY_FLATTREE=y
 CONFIG_OF_RESERVED_MEM=y
 CONFIG_ARCH_QCOM=y
+# Marco de relojes MSM: aporta clk_enable/prepare/set_rate/get_rate que usan
+# drivers/base/power/opp y clock_ops al estar activos PM_OPP y PM.
+CONFIG_COMMON_CLK_MSM=y
 CONFIG_MMI_DTB=y
 # CONFIG_ARCH_MSM8917 is not set
 # CONFIG_ARCH_MSM8937 is not set
