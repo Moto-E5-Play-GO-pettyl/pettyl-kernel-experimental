@@ -262,7 +262,9 @@ CONFIG_LEDS_CLASS=y
 # CONFIG_LEDS_QTI_TRI_LED is not set
 # CONFIG_LEDS_QPNP_FLASH is not set
 # CONFIG_LEDS_QPNP_FLASH_V2 is not set
-# CONFIG_LEDS_TRIGGERS is not set
+# LEDS_TRIGGERS es obligatorio con LEDS_CLASS en este arbol Moto: led-core.c
+# y leds.h usan los campos de triggers de led_classdev/led_trigger sin guarda.
+CONFIG_LEDS_TRIGGERS=y
 
 # --- Crypto: se conserva lo necesario para FBE/verity/Keymaster -----------
 # Se mantienen AES, SHA1/SHA256/SHA512, HMAC, XTS/CBC/CTR/ECB/GCM/CTS/CMAC,
