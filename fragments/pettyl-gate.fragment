@@ -53,5 +53,5 @@ CONFIG_SUSPEND=y
 CONFIG_NO_HZ_IDLE=y
 CONFIG_SCHED_WALT=y
 
-# Sin KASLR/relocatable para cargar en la direccion fija 0x80008000.
+# Sin KASLR/relocatable: aboot carga el Image en 0x80080000 (text_offset=0x80000).
 # CONFIG_RANDOMIZE_BASE is not set
