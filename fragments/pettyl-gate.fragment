@@ -47,6 +47,8 @@ CONFIG_ARM64_ERRATUM_843419=y
 # Dependencias que el codigo Moto de 4.9 usa en kernel/smp.c,
 # kernel/sched/fair.c y kernel/sched/walt.c sin guardas de configuracion.
 CONFIG_BUG=y
+# clock-rpm.c usa rt_mutex_lock/unlock (RT_MUTEXES no lo selecciona nadie en el gate).
+CONFIG_RT_MUTEXES=y
 CONFIG_SUSPEND=y
 CONFIG_NO_HZ_IDLE=y
 CONFIG_SCHED_WALT=y
