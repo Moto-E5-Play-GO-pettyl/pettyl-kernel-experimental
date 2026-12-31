@@ -11,6 +11,7 @@
 
 - RC3 de Moto-boot publicada y verificada.
 - RC3 probada en hardware: Droidspaces en modo Privilegiado funciona.
+- RC4 corrige el panic al detener contenedores y RC5 corrige TUN/TAP (confirmada en hardware por el usuario).
 - Estado documentado en `docs/ESTADO.md`.
 
 ## Fase 1 - Investigacion y seleccion de base
@@ -33,6 +34,8 @@ Criterios de salida:
 3. Compilar en GitHub Actions y publicar artefacto de prueba (no release publica).
 4. Objetivo minimo: que el kernel arranque y se obtengan logs (display/tactil/almacenamiento como siguiente hito).
 5. Gate arm64: probar el artefacto experimental en hardware y recuperar logs con ramoops/pstore segun `docs/PRUEBA-GATE-ARM64.md`.
+   - exp-3 (perfil `full`, 4.9 con Droidspaces) se compilo pero no arranco: el `Image` descomprimido (40112640 bytes) solapaba el ramdisk en `aboot`.
+   - exp-4 (perfil `gate` minimo con pstore) compilo con `Image` crudo de 1886232 bytes y dos imagenes (`-raw.img` y `-gz.img`); pendiente de prueba fisica.
 
 Criterios de salida:
 
