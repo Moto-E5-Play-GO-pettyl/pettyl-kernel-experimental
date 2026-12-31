@@ -232,6 +232,9 @@ CONFIG_NETFILTER_XT_TARGET_HL=y
 # CONFIG_SENSORS_SSC is not set
 # CONFIG_BMI160_I2C is not set
 # CONFIG_LTR501 is not set
+# I2C core explicito: en full se activaba por selects de otros drivers
+# tactiles; al retirarlos hay que pedirlo (FT5X06 e I2C_MSM_V2 dependen de I2C).
+CONFIG_I2C=y
 # Sin SPI, I2C char/mux: el touch FT5X06 usa I2C core.
 # CONFIG_SPI is not set
 # CONFIG_I2C_CHARDEV is not set
