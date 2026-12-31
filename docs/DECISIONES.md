@@ -35,3 +35,11 @@
 - **Estado:** aceptada
 - **Decision:** antes del bring-up profundo se validara con un build minimo si el bootloader de `pettyl` acepta y arranca un kernel arm64. Las bases 4.9/4.19 son arm64; el kernel stock de pettyl es arm32.
 - **Motivo:** los hermanos Motorola MSM89x7 arrancan 4.9 arm64, por lo que es plausible, pero si el bootloader de pettyl lo rechazara habria que replantear la ruta (valorar backport de cgroup v2 a 3.18 o buscar base arm32). Los arboles 4.9/4.19 no tienen ruta arm32 mantenida.
+
+## ADR-006: perfil gate minimo y layout ramoops compartido para exp-4
+
+- **Fecha:** 2026-12-31
+- **Estado:** aceptada
+- **Decision:** el gate arm64 de 4.9 se compila con un perfil `gate` minimo (`tinyconfig` + `fragments/pettyl-gate.fragment`, sin Droidspaces ni drivers Android) y se empaquetan dos variantes, `boot-pettyl-4.9-exp-4-raw.img` (`Image` crudo, a probar primero) y `boot-pettyl-4.9-exp-4-gz.img` (`Image.gz`, alternativa). El perfil `full` conserva la configuracion de exp-3 para despues del gate. `ramoops` se deja en `0xae000000` con `0x60000` bytes totales, `record-size=0x3f800` (redondeado a `0x20000`), `console-size=0x40000`, sin `pmsg-size` ni `annotate-size`.
+- **Motivo:** `deploy_kernel` de `aboot` carga el kernel en `0x80008000` y el ramdisk en `0x81000000`; el `Image` descomprimido de exp-3 (40112640 bytes) solapaba el ramdisk (hueco maximo 16744448 bytes, limite de empaquetado 15493120 bytes) y el telefono se quedo en el logo. El `Image` crudo de exp-4 mide 1886232 bytes. El layout de ramoops deja dump en `0xae000000` y consola en `0xae020000` sin invadir `0xae060000` (annotate de 3.18), de modo que RC5/stock pueda leer `/sys/fs/pstore/console-ramoops*` tras el intento con 4.9.
+- **Consecuencia:** probar primero la variante cruda para no depender del descompresor gzip de `aboot`; si el telefono no arranca, recuperar logs con RC5/stock y, si hace falta, probar la variante gz. Ningun build de este repo se publica como release estable.
