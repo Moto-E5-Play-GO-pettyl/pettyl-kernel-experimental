@@ -17,8 +17,9 @@ Ademas valida el kernel arm64 (magic ARMd en 0x38, text_offset 0x80000,
 paginas de 4 KiB) y comprueba el limite de tamano del Image crudo (o
 descomprimido si es gzip) para que deploy_kernel de aboot no lo rechace:
   - la boot.img de 16 MiB debe caber con las secciones alineadas;
-  - el rango [kernel_addr, kernel_addr + align_up(image, 2048)) no debe
-    solapar ramdisk_addr ni tags_addr.
+  - el rango [0x80080000, 0x80080000 + align_up(image, 2048)) no debe
+    solapar las direcciones que fija aboot para ARM64: ramdisk 0x83600000
+    y tags/DTB 0x83400000 (ignora las de la cabecera stock).
 """
 
 import argparse
@@ -37,6 +38,14 @@ ARM64_MAGIC_OFFSET = 0x38
 ARM64_HEADER_MIN = 0x40
 TEXT_OFFSET_ESPERADO = 0x80000
 PAGE_SIZE_ESPERADO = 2048
+
+# Direcciones que fija aboot (update_ker_tags_rdisk_addr) para un kernel
+# ARM64, ignorando kernel_addr/ramdisk_addr/tags_addr de la cabecera stock:
+# kernel_addr = get_ddr_start() + 0x80000, ramdisk = +0x3600000, tags = +0x3400000.
+ABOOT_DDR_START = 0x80000000
+ABOOT_KERNEL_ADDR = ABOOT_DDR_START + 0x80000
+ABOOT_RAMDISK_ADDR = ABOOT_DDR_START + 0x3600000
+ABOOT_TAGS_ADDR = ABOOT_DDR_START + 0x3400000
 
 
 def align_up(value, page):
@@ -152,11 +161,13 @@ def compute_limits(boot_file_size, stock, dt_size):
         raise ValueError("el ramdisk y el dt no dejan hueco para el kernel")
     max_boot_raw = (max_boot_aligned // page) * page
 
-    # deploy_kernel compara el tamano alineado del Image con ramdisk_addr y
-    # tags_addr. Solo cuentan las direcciones por encima de kernel_addr.
-    kernel_addr = stock["kernel_addr"]
+    # deploy_kernel coloca el Image en ABOOT_KERNEL_ADDR y valida que su
+    # tamano alineado no pise el ramdisk ni el DTB en las direcciones que
+    # fija aboot (no las de la cabecera stock). Solo cuentan las direcciones
+    # por encima de la del kernel.
+    kernel_addr = ABOOT_KERNEL_ADDR
     overlap_aligned = None
-    for other in (stock["ramdisk_addr"], stock["tags_addr"]):
+    for other in (ABOOT_RAMDISK_ADDR, ABOOT_TAGS_ADDR):
         if other > kernel_addr:
             gap = other - kernel_addr
             if overlap_aligned is None or gap < overlap_aligned:
@@ -172,6 +183,10 @@ def compute_limits(boot_file_size, stock, dt_size):
         "dt_aligned": dt_aligned,
         "max_boot_aligned": max_boot_aligned,
         "max_boot_raw": max_boot_raw,
+        "header_kernel_addr": "0x%08x" % stock["kernel_addr"],
+        "aboot_kernel_addr": "0x%08x" % ABOOT_KERNEL_ADDR,
+        "aboot_ramdisk_addr": "0x%08x" % ABOOT_RAMDISK_ADDR,
+        "aboot_tags_addr": "0x%08x" % ABOOT_TAGS_ADDR,
         "overlap_aligned": overlap_aligned,
         "max_overlap_raw": max_overlap_raw,
         "max_raw": min(max_boot_raw, max_overlap_raw),
@@ -212,6 +227,10 @@ def cmd_inspect(args):
             "max_overlap_raw": limits["max_overlap_raw"],
             "max_boot_aligned": limits["max_boot_aligned"],
             "overlap_aligned": limits["overlap_aligned"],
+            "header_kernel_addr": limits["header_kernel_addr"],
+            "aboot_kernel_addr": limits["aboot_kernel_addr"],
+            "aboot_ramdisk_addr": limits["aboot_ramdisk_addr"],
+            "aboot_tags_addr": limits["aboot_tags_addr"],
         },
     }
     try:
@@ -305,8 +324,11 @@ def cmd_repack(args):
     print("  Image crudo: %d bytes sha256 %s (magic %s, text_offset 0x%x, flags 0x%x, header image_size %d)" %
           (arm64["raw_size"], arm64["raw_sha256"], arm64["magic"],
            arm64["text_offset"], arm64["flags"], arm64["header_image_size"]))
-    print("  limite Image crudo: %d bytes (boot 16 MiB: %d; solape aboot: %d)" %
+    print("  limite Image crudo: %d bytes (boot 16 MiB: %d; solape aboot real: %d)" %
           (limits["max_raw"], limits["max_boot_raw"], limits["max_overlap_raw"]))
+    print("  direcciones aboot: kernel %s, ramdisk %s, tags %s (cabecera stock kernel %s)" %
+          (limits["aboot_kernel_addr"], limits["aboot_ramdisk_addr"],
+           limits["aboot_tags_addr"], limits["header_kernel_addr"]))
     print("  ramdisk: %d bytes sha256 %s (identico al stock)" %
           (new["ramdisk_size"], sha256(new["ramdisk"])))
     print("  dt: %d bytes sha256 %s" % (new["dt_size"], sha256(new["dt"])))
