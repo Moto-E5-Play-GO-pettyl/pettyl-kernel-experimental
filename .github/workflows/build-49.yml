@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "Perfil: gate (arm64 minimo, raw+gz) o full (bring-up con Droidspaces)"
+        description: "Perfil: gate (arm64 minimo, raw+gz), full (bring-up con Droidspaces) o full-min (full reducido a ~16 MiB)"
         required: false
         type: choice
         options:
           - gate
           - full
+          - full-min
         default: gate
       build_kernel:
         description: "Compilar tambien el kernel (false = solo DTB)"
@@ -20,7 +21,7 @@ on:
           - "false"
         default: "true"
       label:
-        description: "Etiqueta del artefacto (ej. exp-5)"
+        description: "Etiqueta del artefacto (ej. exp-5 o exp-fullmin)"
         required: false
         type: string
         default: exp-5
@@ -48,6 +49,13 @@ jobs:
           case "$LABEL" in
             ''|*[!A-Za-z0-9._-]*)
               echo "Etiqueta invalida: '$LABEL' (solo A-Z a-z 0-9 . _ -)"
+              exit 1
+              ;;
+          esac
+          case "$PROFILE" in
+            gate|full|full-min) ;;
+            *)
+              echo "Perfil invalido: '$PROFILE' (gate, full o full-min)"
               exit 1
               ;;
           esac
@@ -93,36 +101,86 @@ jobs:
           set -euo pipefail
           export PATH="$PWD/clang/bin:$PATH"
           cd bomb-4.9
-          if [ "$PROFILE" = "gate" ]; then
-            make O=out ARCH=arm64 tinyconfig
-            python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
-              out/.config "$GITHUB_WORKSPACE/fragments/pettyl-gate.fragment"
-            make O=out ARCH=arm64 olddefconfig
-            python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
-              out/.config "$GITHUB_WORKSPACE/fragments/pettyl-gate.fragment"
-            if grep -qE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_LTO_CLANG|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_RANDOMIZE_BASE|CONFIG_COMPAT|CONFIG_ARCH_MSM8917|CONFIG_ARCH_MSM8937|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config; then
-              echo "ERROR: opcion no permitida activa en el perfil gate:"
-              grep -nE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_LTO_CLANG|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_RANDOMIZE_BASE|CONFIG_COMPAT|CONFIG_ARCH_MSM8917|CONFIG_ARCH_MSM8937|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config
-              exit 1
-            fi
-            cp out/.config out/pettyl_gate.config
-            echo "== Config gate (extracto) =="
-            grep -E '^(# )?CONFIG_(LOCALVERSION|ARM64|SMP|NR_CPUS|ARM_PSCI_FW|ARM_GIC|ARM_ARCH_TIMER|OF|ARCH_QCOM|ARCH_MSM89|MMI_DTB|PSTORE|PRINTK|RANDOMIZE_BASE|RELOCATABLE|DEBUG_ALIGN_RODATA|DEBUG_INFO|LTO|MODULES|COMPAT|SERIAL_MSM|CMDLINE|MISC_FILESYSTEMS)' out/.config | sort || true
-          else
-            python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
-              arch/arm64/configs/pettyl_defconfig \
-              "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
-            python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
-              arch/arm64/configs/pettyl_defconfig \
-              "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
-            make O=out ARCH=arm64 CC=clang pettyl_defconfig
-            python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
-              out/.config "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
-            python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
-              out/.config "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
-            cp out/.config out/pettyl_full.config
-            grep -E "PETTYL|ARCH_MSM89(17|37)|PINCTRL_MSM89(17|37)|LOCALVERSION|ANDROID_PARANOID_NETWORK|TOUCHSCREEN_FT5X06|SERIAL_MSM=|SERIAL_MSM_CONSOLE|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL|^CONFIG_(VETH|NF_TABLES|PID_NS|IPC_NS|CGROUP_DEVICE|CGROUP_NET_PRIO|IP_SET)=" out/.config || true
-          fi
+          case "$PROFILE" in
+            gate)
+              make O=out ARCH=arm64 tinyconfig
+              python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+                out/.config "$GITHUB_WORKSPACE/fragments/pettyl-gate.fragment"
+              make O=out ARCH=arm64 olddefconfig
+              python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+                out/.config "$GITHUB_WORKSPACE/fragments/pettyl-gate.fragment"
+              if grep -qE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_LTO_CLANG|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_RANDOMIZE_BASE|CONFIG_COMPAT|CONFIG_ARCH_MSM8917|CONFIG_ARCH_MSM8937|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config; then
+                echo "ERROR: opcion no permitida activa en el perfil gate:"
+                grep -nE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_LTO_CLANG|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_RANDOMIZE_BASE|CONFIG_COMPAT|CONFIG_ARCH_MSM8917|CONFIG_ARCH_MSM8937|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config
+                exit 1
+              fi
+              cp out/.config out/pettyl_gate.config
+              echo "== Config gate (extracto) =="
+              grep -E '^(# )?CONFIG_(LOCALVERSION|ARM64|SMP|NR_CPUS|ARM_PSCI_FW|ARM_GIC|ARM_ARCH_TIMER|OF|ARCH_QCOM|ARCH_MSM89|MMI_DTB|PSTORE|PRINTK|RANDOMIZE_BASE|RELOCATABLE|DEBUG_ALIGN_RODATA|DEBUG_INFO|LTO|MODULES|COMPAT|SERIAL_MSM|CMDLINE|MISC_FILESYSTEMS)' out/.config | sort || true
+              ;;
+            full)
+              python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+                arch/arm64/configs/pettyl_defconfig \
+                "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
+              python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+                arch/arm64/configs/pettyl_defconfig \
+                "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
+              make O=out ARCH=arm64 CC=clang pettyl_defconfig
+              python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+                out/.config "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
+              python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+                out/.config "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
+              cp out/.config out/pettyl_full.config
+              grep -E "PETTYL|ARCH_MSM89(17|37)|PINCTRL_MSM89(17|37)|LOCALVERSION|ANDROID_PARANOID_NETWORK|TOUCHSCREEN_FT5X06|SERIAL_MSM=|SERIAL_MSM_CONSOLE|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL|^CONFIG_(VETH|NF_TABLES|PID_NS|IPC_NS|CGROUP_DEVICE|CGROUP_NET_PRIO|IP_SET)=" out/.config || true
+              ;;
+            full-min)
+              python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+                arch/arm64/configs/pettyl_defconfig \
+                "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
+              python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+                arch/arm64/configs/pettyl_defconfig \
+                "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
+              python3 "$GITHUB_WORKSPACE/tools/apply_kconfig_fragment.py" \
+                arch/arm64/configs/pettyl_defconfig \
+                "$GITHUB_WORKSPACE/fragments/pettyl-fullmin.fragment"
+              make O=out ARCH=arm64 CC=clang pettyl_defconfig
+              python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+                out/.config "$GITHUB_WORKSPACE/fragments/pettyl-bringup.fragment"
+              python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+                out/.config "$GITHUB_WORKSPACE/fragments/droidspaces.fragment"
+              python3 "$GITHUB_WORKSPACE/tools/check_kconfig_fragment.py" \
+                out/.config "$GITHUB_WORKSPACE/fragments/pettyl-fullmin.fragment"
+              if grep -qE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_KALLSYMS|CONFIG_IKCONFIG|CONFIG_FTRACE|CONFIG_BPF_SYSCALL|CONFIG_PERF_EVENTS|CONFIG_PROFILING|CONFIG_WIRELESS|CONFIG_WLAN|CONFIG_PRIMA_WLAN|CONFIG_PRONTO_WLAN|CONFIG_SOUND|CONFIG_SLIMBUS|CONFIG_RANDOMIZE_BASE|CONFIG_EFI|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config; then
+                echo "ERROR: opcion no permitida activa en el perfil full-min:"
+                grep -nE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_KALLSYMS|CONFIG_IKCONFIG|CONFIG_FTRACE|CONFIG_BPF_SYSCALL|CONFIG_PERF_EVENTS|CONFIG_PROFILING|CONFIG_WIRELESS|CONFIG_WLAN|CONFIG_PRIMA_WLAN|CONFIG_PRONTO_WLAN|CONFIG_SOUND|CONFIG_SLIMBUS|CONFIG_RANDOMIZE_BASE|CONFIG_EFI|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config
+                exit 1
+              fi
+              for req in \
+                '^CONFIG_CC_OPTIMIZE_FOR_SIZE=y$' \
+                '^CONFIG_DEBUG_FS=y$' \
+                '^CONFIG_NO_TECHPACK_AUDIO=y$' \
+                '^CONFIG_IP_NF_MANGLE=y$' \
+                '^CONFIG_IP6_NF_MANGLE=y$' \
+                '^CONFIG_NETFILTER_XT_TARGET_HL=y$' \
+                '^CONFIG_COMPAT=y$' \
+                '^CONFIG_SECURITY_SELINUX=y$' \
+                '^CONFIG_PFK=y$' \
+                '^CONFIG_TOUCHSCREEN_FT5X06=y$' \
+                '^CONFIG_PSTORE_RAM=y$' \
+                '^CONFIG_PSTORE_CONSOLE=y$' \
+                '^# CONFIG_ANDROID_PARANOID_NETWORK is not set$' \
+                '^# CONFIG_NETFILTER_XT_MATCH_OWNER is not set$' \
+                '^CONFIG_LOCALVERSION="-pettyl-fullmin"$'; do
+                if ! grep -qE "$req" out/.config; then
+                  echo "ERROR: falta la opcion requerida en full-min: $req"
+                  exit 1
+                fi
+              done
+              cp out/.config out/pettyl_fullmin.config
+              echo "== Config full-min (extracto) =="
+              grep -E '^(# )?CONFIG_(LOCALVERSION|CC_OPTIMIZE_FOR_SIZE|DEBUG_ALIGN_RODATA|DEBUG_INFO|KALLSYMS|MODULES|IKCONFIG|FTRACE|BPF_SYSCALL|PERF_EVENTS|PROFILING|NO_TECHPACK_AUDIO|WIRELESS|WLAN|PRIMA_WLAN|PRONTO_WLAN|SOUND|SLIMBUS|MEDIA_SUPPORT|RANDOMIZE_BASE|EFI|PSTORE|PSTORE_RAM|PSTORE_CONSOLE|SERIAL_MSM|SERIAL_MSM_CONSOLE|TOUCHSCREEN_FT5X06|ANDROID_PARANOID_NETWORK|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL|IP_NF_MANGLE|IP6_NF_MANGLE|COMPAT|SECURITY_SELINUX|PFK)' out/.config | sort || true
+              ;;
+          esac
 
       - name: Compilar DTB msm8917-pettyl-p0.dtb
         run: |
@@ -135,7 +193,7 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- LLVM=1 LLVM_IAS=1 dtbs
           ls -l out/arch/arm64/boot/dts/qcom/msm8917-pettyl-p0.dtb
 
-      - name: "Compilar kernel (gate: Image + Image.gz; full: Image.gz)"
+      - name: "Compilar kernel (full: solo Image.gz; gate y full-min: Image + Image.gz)"
         if: ${{ inputs.build_kernel == 'true' }}
         run: |
           set -euo pipefail
@@ -145,12 +203,12 @@ jobs:
             AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump
             STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu-
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- LLVM=1 LLVM_IAS=1)
-          if [ "$PROFILE" = "gate" ]; then
-            make -j"$(nproc)" "${MAKE_ARGS[@]}" Image Image.gz
-            ls -l out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz
-          else
+          if [ "$PROFILE" = "full" ]; then
             make -j"$(nproc)" "${MAKE_ARGS[@]}" Image.gz
             ls -l out/arch/arm64/boot/Image.gz
+          else
+            make -j"$(nproc)" "${MAKE_ARGS[@]}" Image Image.gz
+            ls -l out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz
           fi
 
       - name: Generar dt.img QCDT v3
@@ -173,40 +231,104 @@ jobs:
         if: ${{ inputs.build_kernel == 'true' }}
         run: |
           set -euo pipefail
-          if [ "$PROFILE" = "gate" ]; then
-            gzip -dc bomb-4.9/out/arch/arm64/boot/Image.gz > dist/Image.from-gz
-            cmp dist/Image.from-gz bomb-4.9/out/arch/arm64/boot/Image
-            rm dist/Image.from-gz
-            RAW_BOOT="dist/boot-pettyl-4.9-${LABEL}-raw.img"
-            GZ_BOOT="dist/boot-pettyl-4.9-${LABEL}-gz.img"
-            python3 tools/repack_boot_exp.py repack \
-              dist/boot-stock.img \
-              bomb-4.9/out/arch/arm64/boot/Image \
-              dist/dt.img "$RAW_BOOT"
-            python3 tools/repack_boot_exp.py repack \
-              dist/boot-stock.img \
-              bomb-4.9/out/arch/arm64/boot/Image.gz \
-              dist/dt.img "$GZ_BOOT"
-            python3 tools/repack_boot_exp.py inspect "$RAW_BOOT" \
-              | tee "dist/boot-pettyl-4.9-${LABEL}-raw.json"
-            python3 tools/repack_boot_exp.py inspect "$GZ_BOOT" \
-              | tee "dist/boot-pettyl-4.9-${LABEL}-gz.json"
-            cp bomb-4.9/out/arch/arm64/boot/Image dist/Image
-            cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
-            cp bomb-4.9/out/pettyl_gate.config dist/pettyl_gate.config
-            cp fragments/pettyl-gate.fragment dist/
-          else
-            BOOT="dist/boot-pettyl-4.9-${LABEL}.img"
-            python3 tools/repack_boot_exp.py repack \
-              dist/boot-stock.img \
-              bomb-4.9/out/arch/arm64/boot/Image.gz \
-              dist/dt.img "$BOOT"
-            python3 tools/repack_boot_exp.py inspect "$BOOT" \
-              | tee "dist/boot-pettyl-4.9-${LABEL}.json"
-            cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
-            cp bomb-4.9/out/pettyl_full.config dist/pettyl_full.config
-            cp fragments/pettyl-bringup.fragment fragments/droidspaces.fragment dist/
-          fi
+          case "$PROFILE" in
+            gate)
+              gzip -dc bomb-4.9/out/arch/arm64/boot/Image.gz > dist/Image.from-gz
+              cmp dist/Image.from-gz bomb-4.9/out/arch/arm64/boot/Image
+              rm dist/Image.from-gz
+              RAW_BOOT="dist/boot-pettyl-4.9-${LABEL}-raw.img"
+              GZ_BOOT="dist/boot-pettyl-4.9-${LABEL}-gz.img"
+              python3 tools/repack_boot_exp.py repack \
+                dist/boot-stock.img \
+                bomb-4.9/out/arch/arm64/boot/Image \
+                dist/dt.img "$RAW_BOOT"
+              python3 tools/repack_boot_exp.py repack \
+                dist/boot-stock.img \
+                bomb-4.9/out/arch/arm64/boot/Image.gz \
+                dist/dt.img "$GZ_BOOT"
+              python3 tools/repack_boot_exp.py inspect "$RAW_BOOT" \
+                | tee "dist/boot-pettyl-4.9-${LABEL}-raw.json"
+              python3 tools/repack_boot_exp.py inspect "$GZ_BOOT" \
+                | tee "dist/boot-pettyl-4.9-${LABEL}-gz.json"
+              cp bomb-4.9/out/arch/arm64/boot/Image dist/Image
+              cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
+              cp bomb-4.9/out/pettyl_gate.config dist/pettyl_gate.config
+              cp fragments/pettyl-gate.fragment dist/
+              ;;
+            full)
+              BOOT="dist/boot-pettyl-4.9-${LABEL}.img"
+              python3 tools/repack_boot_exp.py repack \
+                dist/boot-stock.img \
+                bomb-4.9/out/arch/arm64/boot/Image.gz \
+                dist/dt.img "$BOOT"
+              python3 tools/repack_boot_exp.py inspect "$BOOT" \
+                | tee "dist/boot-pettyl-4.9-${LABEL}.json"
+              cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
+              cp bomb-4.9/out/pettyl_full.config dist/pettyl_full.config
+              cp fragments/pettyl-bringup.fragment fragments/droidspaces.fragment dist/
+              ;;
+            full-min)
+              IMG=bomb-4.9/out/arch/arm64/boot/Image
+              IMGGZ=bomb-4.9/out/arch/arm64/boot/Image.gz
+              gzip -dc "$IMGGZ" > dist/Image.from-gz
+              cmp dist/Image.from-gz "$IMG"
+              rm dist/Image.from-gz
+              IMG_SIZE=$(stat -c%s "$IMG")
+              GZ_SIZE=$(stat -c%s "$IMGGZ")
+              DT_SIZE=$(stat -c%s dist/dt.img)
+              LIMIT=16744448
+              # Leer cabecera ARM64 Image: text_offset (0x08), image_size (0x10), flags (0x18)
+              python3 - "$IMG" > dist/header-fullmin.txt <<'PY'
+          import struct, sys
+          raw = open(sys.argv[1], 'rb').read(64)
+          magic = raw[0x38:0x3c].decode('ascii', 'replace')
+          text_offset = struct.unpack_from('<Q', raw, 0x08)[0] if len(raw) >= 0x38 else 0
+          image_size = struct.unpack_from('<Q', raw, 0x10)[0] if len(raw) >= 0x38 else 0
+          flags = struct.unpack_from('<Q', raw, 0x18)[0] if len(raw) >= 0x38 else 0
+          print('magic=%s' % magic)
+          print('text_offset=0x%x' % text_offset)
+          print('image_size=%d' % image_size)
+          print('flags=0x%x' % flags)
+          PY
+              {
+                echo "profile=full-min"
+                echo "commit=$GITHUB_SHA"
+                echo "run_id=$GITHUB_RUN_ID"
+                echo "label=$LABEL"
+                echo "image_bytes=$IMG_SIZE"
+                echo "image_gz_bytes=$GZ_SIZE"
+                echo "dt_bytes=$DT_SIZE"
+                echo "limit_bytes=$LIMIT"
+                echo "margin_bytes=$((LIMIT - IMG_SIZE))"
+                cat dist/header-fullmin.txt
+                grep -E '^(# )?CONFIG_(LOCALVERSION|CC_OPTIMIZE_FOR_SIZE|DEBUG_ALIGN_RODATA|DEBUG_INFO|KALLSYMS|MODULES|IKCONFIG|FTRACE|BPF_SYSCALL|PERF_EVENTS|PROFILING|NO_TECHPACK_AUDIO|WIRELESS|WLAN|PRIMA_WLAN|PRONTO_WLAN|SOUND|SLIMBUS|MEDIA_SUPPORT|RANDOMIZE_BASE|EFI|PSTORE|PSTORE_RAM|PSTORE_CONSOLE|SERIAL_MSM|SERIAL_MSM_CONSOLE|TOUCHSCREEN_FT5X06|ANDROID_PARANOID_NETWORK|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL|IP_NF_MANGLE|IP6_NF_MANGLE|COMPAT|SECURITY_SELINUX|PFK)' bomb-4.9/out/.config || true
+              } > dist/size-report.txt
+              cat dist/size-report.txt
+              BOOT="dist/boot-pettyl-4.9-${LABEL}.img"
+              python3 tools/repack_boot_exp.py repack \
+                dist/boot-stock.img "$IMGGZ" dist/dt.img "$BOOT"
+              python3 tools/repack_boot_exp.py inspect "$BOOT" \
+                | tee "dist/boot-pettyl-4.9-${LABEL}.json"
+              test "$(stat -c%s "$BOOT")" -le 16777216
+              if [ "$IMG_SIZE" -le 15493120 ]; then
+                RAW_BOOT="dist/boot-pettyl-4.9-${LABEL}-raw.img"
+                python3 tools/repack_boot_exp.py repack \
+                  dist/boot-stock.img "$IMG" dist/dt.img "$RAW_BOOT"
+                python3 tools/repack_boot_exp.py inspect "$RAW_BOOT" \
+                  | tee "dist/boot-pettyl-4.9-${LABEL}-raw.json"
+                test "$(stat -c%s "$RAW_BOOT")" -le 16777216
+              else
+                echo "AVISO: Image crudo ($IMG_SIZE) no cabe en boot.img de 16 MiB; solo se empaqueta Image.gz"
+              fi
+              cp "$IMG" dist/Image
+              cp "$IMGGZ" dist/Image.gz
+              cp bomb-4.9/out/System.map dist/System.map
+              cp bomb-4.9/out/vmlinux dist/vmlinux
+              cp bomb-4.9/out/pettyl_fullmin.config dist/pettyl_fullmin.config
+              cp fragments/pettyl-bringup.fragment fragments/droidspaces.fragment \
+                fragments/pettyl-fullmin.fragment dist/
+              ;;
+          esac
           python3 tools/make_dump_pstore_zip.py dist/dump-pstore.zip
           {
             echo "repo=$GITHUB_REPOSITORY"
@@ -217,6 +339,10 @@ jobs:
             echo "profile=$PROFILE"
             echo "base_commit=$BOMB_COMMIT"
             echo "patch_0002=0002-arm64-head-pettyl-early-checkpoints.patch"
+            if [ "$PROFILE" = "full-min" ]; then
+              echo "image_bytes=$(stat -c%s dist/Image)"
+              echo "limit_bytes=16744448"
+            fi
           } > dist/BUILD-INFO.txt
           (cd dist && sha256sum * > SHA256SUMS)
           cat dist/SHA256SUMS
@@ -227,3 +353,17 @@ jobs:
           name: pettyl-4.9-${{ inputs.label }}
           path: dist/
           if-no-files-found: error
+
+      - name: Comprobar limite de tamano (full-min)
+        if: ${{ inputs.build_kernel == 'true' && inputs.profile == 'full-min' }}
+        run: |
+          set -euo pipefail
+          SIZE=$(stat -c%s dist/Image)
+          LIMIT=16744448
+          echo "Image=$SIZE limite=$LIMIT margen=$((LIMIT - SIZE))"
+          if [ "$SIZE" -gt "$LIMIT" ]; then
+            echo "ERROR: Image ($SIZE bytes) supera el limite de $LIMIT bytes (0xFF8000)"
+            echo "Aplicar palancas de reserva del informe de tamano y reconstruir."
+            exit 1
+          fi
+          echo "OK: Image cabe en el limite de $LIMIT bytes"
