@@ -155,6 +155,7 @@ jobs:
                 grep -nE '^(CONFIG_DEBUG_ALIGN_RODATA|CONFIG_DEBUG_INFO|CONFIG_MODULES|CONFIG_KALLSYMS|CONFIG_IKCONFIG|CONFIG_FTRACE|CONFIG_BPF_SYSCALL|CONFIG_PERF_EVENTS|CONFIG_PROFILING|CONFIG_WIRELESS|CONFIG_WLAN|CONFIG_PRIMA_WLAN|CONFIG_PRONTO_WLAN|CONFIG_SOUND|CONFIG_SLIMBUS|CONFIG_RANDOMIZE_BASE|CONFIG_EFI|CONFIG_PSTORE_PMSG|CONFIG_PSTORE_RAM_ANNOTATION_APPEND)=y$' out/.config
                 exit 1
               fi
+              FALTA=0
               for req in \
                 '^CONFIG_CC_OPTIMIZE_FOR_SIZE=y$' \
                 '^CONFIG_DEBUG_FS=y$' \
@@ -208,9 +209,14 @@ jobs:
                 '^CONFIG_LOCALVERSION="-pettyl-fullmin"$'; do
                 if ! grep -qE "$req" out/.config; then
                   echo "ERROR: falta la opcion requerida en full-min: $req"
-                  exit 1
+                  FALTA=1
                 fi
               done
+              if [ "$FALTA" -ne 0 ]; then
+                echo "--- Extracto out/.config para diagnostico ---"
+                grep -E '^(# )?CONFIG_(SECURITY|SELINUX|NETWORK_SECMARK|LEDS|NEW_LEDS|I2C|TOUCHSCREEN|FB_MSM|QCOM_KGSL|MMC_SDHCI|EXT4|F2FS|DM_|ANDROID|USB_|ARCH_MSM|COMMON_CLK|MFD_SPMI|QPNP|SERIAL_MSM|CRYPTO_DEV_QCOM|FS_ENCRYPTION|PFK|OVERLAY|FUSE|QUOTA|QFMT|PSTORE)' out/.config | sort || true
+                exit 1
+              fi
               cp out/.config out/pettyl_fullmin.config
               echo "== Config full-min (extracto) =="
               grep -E '^(# )?CONFIG_(LOCALVERSION|CC_OPTIMIZE_FOR_SIZE|DEBUG_ALIGN_RODATA|DEBUG_INFO|KALLSYMS|MODULES|IKCONFIG|FTRACE|BPF_SYSCALL|PERF_EVENTS|PROFILING|NO_TECHPACK_AUDIO|WIRELESS|WLAN|PRIMA_WLAN|PRONTO_WLAN|SOUND|SLIMBUS|MEDIA_SUPPORT|RANDOMIZE_BASE|EFI|PSTORE|PSTORE_RAM|PSTORE_CONSOLE|SERIAL_MSM|SERIAL_MSM_CONSOLE|TOUCHSCREEN_FT5X06|ANDROID_PARANOID_NETWORK|NETFILTER_XT_MATCH_OWNER|NETFILTER_XT_TARGET_HL|IP_NF_MANGLE|IP6_NF_MANGLE|COMPAT|SECURITY_SELINUX|PFK)' out/.config | sort || true
