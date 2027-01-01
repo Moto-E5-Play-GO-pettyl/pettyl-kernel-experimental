@@ -1,9 +1,9 @@
 diff --git a/arch/arm64/include/asm/pettyl_marks.h b/arch/arm64/include/asm/pettyl_marks.h
 new file mode 100644
-index 0000000..7ac251f
+index 0000000..e3c7c5c
 --- /dev/null
 +++ b/arch/arm64/include/asm/pettyl_marks.h
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,93 @@
 +#ifndef __ASM_PETTYL_MARKS_H
 +#define __ASM_PETTYL_MARKS_H
 +
@@ -16,18 +16,26 @@ index 0000000..7ac251f
 + *   +8  u32 size  = bytes validos en data[]
 + *   +12 data[]    = "PT49" seguido de una linea "X\n" por checkpoint
 + *
-+ * Mientras el idmap siga instalado se escribe por su alias fisico
-+ * (pettyl_mark_phys). Tras paging_init se usa el alias lineal __va()
-+ * (pettyl_mark_va). Si el driver ramoops ya tomo el buffer (start != 0)
-+ * no se toca para no interferir con su anillo; en ese caso la consola de
-+ * pstore ya registra los printk del kernel.
++ * Mientras el idmap siga instalado se puede escribir por su alias fisico
++ * (pettyl_mark_phys). Tras early_fixmap_init() se crea una ventana fija
++ * con early_memremap(0xae020000) y se usa pettyl_mark_map(). Esa ventana
++ * ocupa un slot de fixmap y sobrevive a paging_init() porque map_kernel()
++ * copia la entrada pgd de fixmap; no depende del alias lineal __va(), que
++ * no mapea esta region porque el DTB la declara reserved-memory no-map.
++ * La ventana se crea una sola vez y no se libera, para poder marcar
++ * tambien tras paging_init() y tras free_initmem(). Si el driver ramoops
++ * ya tomo el buffer (start != 0) no se toca para no interferir con su
++ * anillo; en ese caso la consola de pstore ya registra los printk.
 + */
 +#include <linux/types.h>
++#include <linux/io.h>
 +#include <asm/memory.h>
 +
 +#define PETTYL_MARK_PHYS	0xae020000UL
 +#define PETTYL_MARK_MAGIC	0x43474244U	/* "DBGC" */
 +#define PETTYL_MARK_MAX		0x100
++
++extern unsigned long pettyl_mark_map_addr;
 +
 +static inline void __pettyl_mark_write(unsigned long addr, char ch)
 +{
@@ -74,25 +82,36 @@ index 0000000..7ac251f
 +	__pettyl_mark_write(PETTYL_MARK_PHYS, ch);
 +}
 +
-+static inline void pettyl_mark_va(char ch)
++static inline void __init pettyl_marks_fixmap_init(void)
 +{
-+	__pettyl_mark_write((unsigned long)__va(PETTYL_MARK_PHYS), ch);
++	void *p = early_memremap(PETTYL_MARK_PHYS, PAGE_SIZE);
++
++	if (p)
++		pettyl_mark_map_addr = (unsigned long)p;
++}
++
++static inline void pettyl_mark_map(char ch)
++{
++	if (pettyl_mark_map_addr)
++		__pettyl_mark_write(pettyl_mark_map_addr, ch);
 +}
 +
 +#endif /* __ASM_PETTYL_MARKS_H */
 diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
-index 794efa7..76b59aa 100644
+index 794efa7..44a0914 100644
 --- a/arch/arm64/kernel/setup.c
 +++ b/arch/arm64/kernel/setup.c
-@@ -66,6 +66,7 @@
+@@ -66,6 +66,9 @@
  #include <asm/xen/hypervisor.h>
  #include <asm/mmu_context.h>
  #include <asm/system_misc.h>
 +#include <asm/pettyl_marks.h>
++
++unsigned long pettyl_mark_map_addr;
  
  phys_addr_t __fdt_pointer __initdata;
  
-@@ -260,6 +261,7 @@ void __init __weak init_random_pool(void) { }
+@@ -260,6 +263,7 @@ void __init __weak init_random_pool(void) { }
  
  void __init setup_arch(char **cmdline_p)
  {
@@ -100,77 +119,196 @@ index 794efa7..76b59aa 100644
  	pr_info("Boot CPU: AArch64 Processor [%08x]\n", read_cpuid_id());
  
  	sprintf(init_utsname()->machine, UTS_MACHINE);
-@@ -272,16 +274,20 @@ void __init setup_arch(char **cmdline_p)
+@@ -272,44 +276,58 @@ void __init setup_arch(char **cmdline_p)
  
  	early_fixmap_init();
  	early_ioremap_init();
-+	pettyl_mark_phys('i');
++	pettyl_marks_fixmap_init();
++	pettyl_mark_map('i');
  
  	setup_machine_fdt(__fdt_pointer);
-+	pettyl_mark_phys('j');
++	pettyl_mark_map('j');
  
  	parse_early_param();
-+	pettyl_mark_phys('k');
++	pettyl_mark_map('k');
  
  	/*
  	 *  Unmask asynchronous aborts after bringing up possible earlycon.
  	 * (Report possible System Errors once we can report this occurred)
  	 */
  	local_async_enable();
-+	pettyl_mark_phys('l');
++	pettyl_mark_map('l');
  
  	/*
  	 * TTBR0 is only used for the identity mapping at this stage. Make it
-@@ -294,22 +300,27 @@ void __init setup_arch(char **cmdline_p)
+ 	 * point to zero page to avoid speculatively fetching new entries.
+ 	 */
+ 	cpu_uninstall_idmap();
++	pettyl_mark_map('(');
+ 
+ 	xen_early_init();
++	pettyl_mark_map(')');
+ 	efi_init();
++	pettyl_mark_map('*');
  	arm64_memblock_init();
++	pettyl_mark_map('=');
  
  	paging_init();
-+	pettyl_mark_va('m');
++	pettyl_mark_map('m');
  
  	acpi_table_upgrade();
  
  	/* Parse the ACPI tables for possible boot-time configuration */
  	acpi_boot_table_init();
-+	pettyl_mark_va('n');
++	pettyl_mark_map('n');
  
  	if (acpi_disabled)
  		unflatten_device_tree();
-+	pettyl_mark_va('o');
++	pettyl_mark_map('o');
  
  	bootmem_init();
-+	pettyl_mark_va('p');
++	pettyl_mark_map('p');
  
  	kasan_init();
  
  	request_standard_resources();
  
  	early_ioremap_reset();
-+	pettyl_mark_va('q');
++	pettyl_mark_map('q');
  
  	if (acpi_disabled)
  		psci_dt_init();
-@@ -317,8 +328,11 @@ void __init setup_arch(char **cmdline_p)
+@@ -317,8 +335,11 @@ void __init setup_arch(char **cmdline_p)
  		psci_acpi_init();
  
  	cpu_read_bootcpu_ops();
-+	pettyl_mark_va('r');
++	pettyl_mark_map('r');
 +
  	smp_init_cpus();
  	smp_build_mpidr_hash();
-+	pettyl_mark_va('s');
++	pettyl_mark_map('s');
  
  #ifdef CONFIG_ARM64_SW_TTBR0_PAN
  	/*
-@@ -344,6 +358,7 @@ void __init setup_arch(char **cmdline_p)
+@@ -344,6 +365,7 @@ void __init setup_arch(char **cmdline_p)
  	}
  
  	init_random_pool();
-+	pettyl_mark_va('t');
++	pettyl_mark_map('t');
  }
  
  static int __init topology_init(void)
+diff --git a/arch/arm64/mm/init.c b/arch/arm64/mm/init.c
+index c5c710d..96e5199 100644
+--- a/arch/arm64/mm/init.c
++++ b/arch/arm64/mm/init.c
+@@ -49,6 +49,7 @@
+ #include <asm/sizes.h>
+ #include <asm/tlb.h>
+ #include <asm/alternative.h>
++#include <asm/pettyl_marks.h>
+ 
+ /*
+  * We need to be able to catch inadvertent references to memstart_addr
+@@ -202,6 +203,7 @@ void __init arm64_memblock_init(void)
+ 	 * from a kernel/module/vmalloc address by testing a single bit.
+ 	 */
+ 	BUILD_BUG_ON(linear_region_size != BIT(VA_BITS - 1));
++	pettyl_mark_map('+');
+ 
+ 	/*
+ 	 * Select a suitable value for the base of physical memory.
+@@ -222,6 +224,7 @@ void __init arm64_memblock_init(void)
+ 					 ARM64_MEMSTART_ALIGN);
+ 		memblock_remove(0, memstart_addr);
+ 	}
++	pettyl_mark_map('-');
+ 
+ 	/*
+ 	 * Apply the memory limit if it was set. Since the kernel may be loaded
+@@ -293,8 +296,10 @@ void __init arm64_memblock_init(void)
+ 		initrd_end = __phys_to_virt(initrd_end);
+ 	}
+ #endif
++	pettyl_mark_map(',');
+ 
+ 	early_init_fdt_scan_reserved_mem();
++	pettyl_mark_map('.');
+ 
+ 	/* 4GB maximum for 32-bit only capable devices */
+ 	if (IS_ENABLED(CONFIG_ZONE_DMA))
+@@ -302,9 +307,12 @@ void __init arm64_memblock_init(void)
+ 	else
+ 		arm64_dma_phys_limit = PHYS_MASK + 1;
+ 	high_memory = __va(memblock_end_of_DRAM() - 1) + 1;
++	pettyl_mark_map('/');
+ 	dma_contiguous_reserve(arm64_dma_phys_limit);
++	pettyl_mark_map(':');
+ 
+ 	memblock_allow_resize();
++	pettyl_mark_map(';');
+ }
+ 
+ void __init bootmem_init(void)
+diff --git a/arch/arm64/mm/mmu.c b/arch/arm64/mm/mmu.c
+index 68dfc20..ce48928 100644
+--- a/arch/arm64/mm/mmu.c
++++ b/arch/arm64/mm/mmu.c
+@@ -43,6 +43,7 @@
+ #include <asm/tlb.h>
+ #include <asm/memblock.h>
+ #include <asm/mmu_context.h>
++#include <asm/pettyl_marks.h>
+ 
+ u64 idmap_t0sz = TCR_T0SZ(VA_BITS);
+ 
+@@ -558,11 +559,19 @@ static void __init map_kernel(pgd_t *pgd)
+  */
+ void __init paging_init(void)
+ {
+-	phys_addr_t pgd_phys = early_pgtable_alloc();
+-	pgd_t *pgd = pgd_set_fixmap(pgd_phys);
++	phys_addr_t pgd_phys;
++	pgd_t *pgd;
++
++	pettyl_mark_map('<');
++	pgd_phys = early_pgtable_alloc();
++	pettyl_mark_map('>');
++	pgd = pgd_set_fixmap(pgd_phys);
++	pettyl_mark_map('#');
+ 
+ 	map_kernel(pgd);
++	pettyl_mark_map('?');
+ 	map_mem(pgd);
++	pettyl_mark_map('@');
+ 
+ 	/*
+ 	 * We want to reuse the original swapper_pg_dir so we don't have to
+@@ -573,10 +582,14 @@ void __init paging_init(void)
+ 	 * To do this we need to go via a temporary pgd.
+ 	 */
+ 	cpu_replace_ttbr1(__va(pgd_phys));
++	pettyl_mark_map('[');
+ 	memcpy(swapper_pg_dir, pgd, PGD_SIZE);
++	pettyl_mark_map('^');
+ 	cpu_replace_ttbr1(lm_alias(swapper_pg_dir));
++	pettyl_mark_map(']');
+ 
+ 	pgd_clear_fixmap();
++	pettyl_mark_map('_');
+ 	memblock_free(pgd_phys, PAGE_SIZE);
+ 
+ 	/*
+@@ -585,6 +598,7 @@ void __init paging_init(void)
+ 	 */
+ 	memblock_free(__pa_symbol(swapper_pg_dir) + PAGE_SIZE,
+ 		      SWAPPER_DIR_SIZE - PAGE_SIZE);
++	pettyl_mark_map('{');
+ }
+ 
+ /*
 diff --git a/init/main.c b/init/main.c
-index 2ff828e..2a211f6 100644
+index 2ff828e..f6c93e3 100644
 --- a/init/main.c
 +++ b/init/main.c
 @@ -88,6 +88,7 @@
@@ -185,7 +323,7 @@ index 2ff828e..2a211f6 100644
  {
  	int pid;
  
-+	pettyl_mark_va('8');
++	pettyl_mark_map('8');
  	rcu_scheduler_starting();
  	/*
  	 * We need to spawn init first so that it obtains pid 1, however
@@ -193,7 +331,7 @@ index 2ff828e..2a211f6 100644
  	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
  	rcu_read_unlock();
  	complete(&kthreadd_done);
-+	pettyl_mark_va('9');
++	pettyl_mark_map('9');
  
  	/*
  	 * The boot idle thread must execute schedule()
@@ -225,18 +363,18 @@ index 2ff828e..2a211f6 100644
  	pr_notice("%s", linux_banner);
 +	pettyl_mark_phys('g');
  	setup_arch(&command_line);
-+	pettyl_mark_va('u');
++	pettyl_mark_map('u');
  	mm_init_cpumask(&init_mm);
  	setup_command_line(command_line);
  	setup_nr_cpu_ids();
  	setup_per_cpu_areas();
  	smp_prepare_boot_cpu();	/* arch-specific boot-cpu hooks */
  	boot_cpu_hotplug_init();
-+	pettyl_mark_va('v');
++	pettyl_mark_map('v');
  
  	build_all_zonelists(NULL, NULL, false);
  	page_alloc_init();
-+	pettyl_mark_va('w');
++	pettyl_mark_map('w');
  
  	pr_notice("Kernel command line: %s\n", boot_command_line);
  	/* parameters may set static keys */
@@ -244,7 +382,7 @@ index 2ff828e..2a211f6 100644
  	if (!IS_ERR_OR_NULL(after_dashes))
  		parse_args("Setting init args", after_dashes, NULL, 0, -1, -1,
  			   NULL, set_init_arg);
-+	pettyl_mark_va('x');
++	pettyl_mark_map('x');
  
  	/*
  	 * These use large bootmem allocations and must precede
@@ -252,9 +390,9 @@ index 2ff828e..2a211f6 100644
  	vfs_caches_init_early();
  	sort_main_extable();
  	trap_init();
-+	pettyl_mark_va('y');
++	pettyl_mark_map('y');
  	mm_init();
-+	pettyl_mark_va('z');
++	pettyl_mark_map('z');
  
  	/*
  	 * Set up the scheduler prior starting any interrupts (such as the
@@ -262,7 +400,7 @@ index 2ff828e..2a211f6 100644
  		 "Interrupts were enabled *very* early, fixing it\n"))
  		local_irq_disable();
  	idr_init_cache();
-+	pettyl_mark_va('0');
++	pettyl_mark_map('0');
  
  	/*
  	 * Allow workqueue creation and work item queueing/cancelling
@@ -270,7 +408,7 @@ index 2ff828e..2a211f6 100644
  
  	context_tracking_init();
  	radix_tree_init();
-+	pettyl_mark_va('1');
++	pettyl_mark_map('1');
  	/* init some links before init_ISA_irqs() */
  	early_irq_init();
  	init_IRQ();
@@ -278,7 +416,7 @@ index 2ff828e..2a211f6 100644
  	softirq_init();
  	timekeeping_init();
  	time_init();
-+	pettyl_mark_va('2');
++	pettyl_mark_map('2');
  
  	/*
  	 * For best initial stack canary entropy, prepare it after:
@@ -286,13 +424,13 @@ index 2ff828e..2a211f6 100644
  	perf_event_init();
  	profile_init();
  	call_function_init();
-+	pettyl_mark_va('3');
++	pettyl_mark_map('3');
  	WARN(!irqs_disabled(), "Interrupts were enabled early\n");
  	early_boot_irqs_disabled = false;
  	local_irq_enable();
  
  	kmem_cache_init_late();
-+	pettyl_mark_va('4');
++	pettyl_mark_map('4');
  
  	/*
  	 * HACK ALERT! This is early. We're enabling the console before
@@ -300,7 +438,7 @@ index 2ff828e..2a211f6 100644
  	 * this. But we do want output early, in case something goes wrong.
  	 */
  	console_init();
-+	pettyl_mark_va('5');
++	pettyl_mark_map('5');
  	if (panic_later)
  		panic("Too many boot %s vars at `%s'", panic_later,
  		      panic_param);
@@ -308,7 +446,7 @@ index 2ff828e..2a211f6 100644
  	 * too:
  	 */
  	locking_selftest();
-+	pettyl_mark_va('6');
++	pettyl_mark_map('6');
  
  #ifdef CONFIG_BLK_DEV_INITRD
  	if (initrd_start && !initrd_below_start_ok &&
@@ -316,7 +454,7 @@ index 2ff828e..2a211f6 100644
  	}
  
  	ftrace_init();
-+	pettyl_mark_va('7');
++	pettyl_mark_map('7');
  
  	/* Do the rest non-__init'ed, we're now alive */
  	rest_init();
@@ -329,7 +467,7 @@ index 2ff828e..2a211f6 100644
  
 -	for (level = 0; level < ARRAY_SIZE(initcall_levels) - 1; level++)
 +	for (level = 0; level < ARRAY_SIZE(initcall_levels) - 1; level++) {
-+		pettyl_mark_va(level_marks[level]);
++		pettyl_mark_map(level_marks[level]);
  		do_initcall_level(level);
 +	}
  }
@@ -339,9 +477,9 @@ index 2ff828e..2a211f6 100644
  {
  	int ret;
  
-+	pettyl_mark_va('W');
++	pettyl_mark_map('W');
  	kernel_init_freeable();
-+	pettyl_mark_va('A');
++	pettyl_mark_map('A');
  	/* need to finish all async __init code before freeing the memory */
  	async_synchronize_full();
  	free_initmem();
@@ -349,8 +487,8 @@ index 2ff828e..2a211f6 100644
  	numa_default_policy();
  
  	rcu_end_inkernel_boot();
-+	pettyl_mark_va('D');
-+	pettyl_mark_va('F');
++	pettyl_mark_map('D');
++	pettyl_mark_map('F');
  
  	if (ramdisk_execute_command) {
  		ret = run_init_process(ramdisk_execute_command);
@@ -358,7 +496,7 @@ index 2ff828e..2a211f6 100644
  	set_cpus_allowed_ptr(current, cpu_all_mask);
  
  	cad_pid = get_pid(task_pid(current));
-+	pettyl_mark_va('X');
++	pettyl_mark_map('X');
  
  	smp_prepare_cpus(setup_max_cpus);
  
@@ -366,10 +504,10 @@ index 2ff828e..2a211f6 100644
  	sched_init_smp();
  
  	page_alloc_init_late();
-+	pettyl_mark_va('Y');
++	pettyl_mark_map('Y');
  
  	do_basic_setup();
-+	pettyl_mark_va('Z');
++	pettyl_mark_map('Z');
  
  	/* Open the /dev/console on the rootfs, this should never fail */
  	if (sys_open((const char __user *) "/dev/console", O_RDWR, 0) < 0)
@@ -377,5 +515,5 @@ index 2ff828e..2a211f6 100644
  
  	integrity_load_keys();
  	load_default_modules();
-+	pettyl_mark_va('U');
++	pettyl_mark_map('U');
  }
