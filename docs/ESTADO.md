@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-Actualizado: 31/12/2026
+Actualizado: 01/01/2027
 
 ## Resumen
 
@@ -8,7 +8,7 @@ Actualizado: 31/12/2026
 |------|--------|-------|
 | Fase 0: base 3.18 + RC3/RC4/RC5 | Completada | RC3, RC4 y RC5 probadas en hardware; Droidspaces en modo Privilegiado funciona; RC5 confirma TUN/TAP funcional |
 | Fase 1: investigacion de bases | Completada | Elegida base 4.9.337; 4.19 como segunda etapa; ver `DECISIONES.md` |
-| Fase 2: bring-up minimo | En curso (exp-5 y full-min compilados; pendiente prueba fisica) | exp-3 rechazado por solape de memoria; exp-4 minimo se cuelga en el logo sin log visible; exp-5 anade checkpoints `PT49` en `head.S` y `dump-pstore.zip` para capturar pstore desde OrangeFox sin comandos; full-min compila con `Image` de 12609560 bytes (<=16744448) |
+| Fase 2: bring-up minimo | En curso (exp-5 probado: llega a `start_kernel`; exp-6 con checkpoints C compilado; full-min compilado; pendiente prueba fisica de exp-6) | exp-3 rechazado por solape de memoria; exp-4 minimo se cuelga en el logo sin log visible; exp-5 anade checkpoints `PT49` en `head.S` y `dump-pstore.zip` y demuestra que el TZ/aboot arrancan el kernel arm64 hasta `start_kernel`; exp-6 anade checkpoints en C (`start_kernel`, `setup_arch`, `rest_init`, initcalls); full-min compila con `Image` de 12609560 bytes (<=16744448) |
 | Fase 3: funcionalidad Android 10 + Droidspaces | Pendiente | |
 | Fase 4: pruebas y prerelease experimental | Pendiente | |
 
@@ -87,7 +87,10 @@ Actualizado: 31/12/2026
   - `dt.img`: 210944 bytes, SHA-256 `e3e7196a632b23b70883f3a230272d685caa9bdc6f2543be241a0e499534924a`; `msm8917-pettyl-p0.dtb`: 206984 bytes, SHA-256 `d68e6d385c6829658ab3889014019ec05572e883006675a804997317c101a9ae`.
   - `boot-pettyl-4.9-exp-5-raw.img`: 16 MiB, SHA-256 `27ea91b3c5de046ce13533b270d0f278cf66df1bbedf0f9ebac5d79412411b09`; `boot-pettyl-4.9-exp-5-gz.img`: 16 MiB, SHA-256 `55a0ec54603cb57fad733ca584ab07e3241ba8a76d8e9b14739925961f1e3208`. Ambos con cabecera, ramdisk y cmdline stock.
   - `dump-pstore.zip`: 1353 bytes, SHA-256 `74d150549d56f8f4b6acefbb1f85104d711f80d1213d549a93a69183a501b045`; `SHA256SUMS` verificado completo.
-- **Pendiente de prueba fisica:** flashear `boot-pettyl-4.9-exp-5-raw.img`, esperar 1-2 min, entrar a OrangeFox sin arrancar Android, flashear `dump-pstore.zip` y enviar `/sdcard/pstore-4.9/` tras restaurar RC5/stock. Pasos e interpretacion en [`docs/PRUEBA-GATE-ARM64.md`](PRUEBA-GATE-ARM64.md).
+- **Resultado fisico de exp-5 (31/12/2026):** el usuario flasheo `boot-pettyl-4.9-exp-5-raw.img`, entro a OrangeFox sin arrancar Android y flasheo `dump-pstore.zip`. OrangeFox mostro `Marcadores PT49 encontrados: console-ramoops: PT49S` (su version del zip solo ensenaba la primera marca). El `console-ramoops` recibido tenia 22 bytes con el contenido completo `PT49S\nP\nE\nB\nT\nC\nV\nH\nK\n`.
+  - **Conclusion:** el TZ acepto el salto (`scm_elexec_call`, FID `0x0200010f`), aboot cargo el `Image` en `0x80080000` y el kernel arm64 ejecuto **todo `head.S`** (`S P E B T C V H K`) hasta el salto a `start_kernel`. El cuelgue esta entre `K` y el registro de la consola pstore, es decir en `start_kernel`/`setup_arch` temprano o antes de que ramoops registre su consola. No es fallo de TZ/SCM, carga, tamano ni DTB inicial.
+  - Otros archivos: `annotate-ramoops-0` (783 B; `ABOOT.GIT=MBM-NG-VBE.C2-0-g015553c`, `Last boot reason: hardware_reset`), `dmesg.txt` (63082 B, OrangeFox 3.18.115), `info.txt` (3067 B) y `ls-output.txt` (solo `console-ramoops` y `annotate-ramoops-0`; sin `dmesg-ramoops-0`).
+- El `dump-pstore.zip` de exp-5 solo mostraba `PT49S` porque filtraba con `grep -o 'PT49[A-Z]'`; exp-6 lo corrige para mostrar la secuencia completa. Pasos e interpretacion en [`docs/PRUEBA-GATE-ARM64.md`](PRUEBA-GATE-ARM64.md).
 
 ### Build full-min (perfil `full-min`, run `53032868151`, commit `4d8ec5b`)
 
@@ -112,11 +115,29 @@ Actualizado: 31/12/2026
   - `boot-pettyl-4.9-exp-fullmin-raw.img` (kernel `Image` crudo, 16 MiB, tambien cabe): SHA-256 `b5b4151aab059e11dba5d21ed86faa118ed0325fc1316bd459f23f2d435f2e0f`.
   - Artefacto de CI `pettyl-4.9-exp-fullmin` (id `18358690329`), no es release; incluye `Image`, `Image.gz`, `vmlinux`, `System.map`, `pettyl_fullmin.config`, fragmentos, `size-report.txt`, `dt.img`, `dump-pstore.zip` y `SHA256SUMS`. Verificados `SHA256SUMS`, tamano de `Image` y descompresion de `Image.gz`.
 
+### Build exp-6 gate con checkpoints en C (run `53203789341`, commit `e63af7f`)
+
+- Objetivo: acotar el cuelgue entre `start_kernel` y el registro de la consola pstore, ya que exp-5 demostro que `head.S` llega completo a `start_kernel` (`PT49S..K`).
+- Nuevo parche `patches/0004-arm64-early-c-checkpoints.patch`:
+  - `arch/arm64/include/asm/pettyl_marks.h`: helper `__pettyl_mark_write(addr, ch)` con la misma cabecera `DBGC`/`PT49` en `0xae020000` (`sig=0x43474244`, `start=0`, `size`, datos en `+12`); anade `ch + '\n'`, actualiza `size` y hace `dc civac` (mas `dsb sy`) de todas las lineas de cache tocadas. Si `start != 0` (ramoops ya tomo el buffer) no escribe para no corromper el anillo. Expone `pettyl_mark_phys(ch)` (alias fisico) y `pettyl_mark_va(ch)` (`__va`).
+  - `arch/arm64/kernel/setup.c`: marcas `h` a `l` por alias fisico (`h` entrada de `setup_arch`, `i` tras `early_fixmap_init`/`early_ioremap_init`, `j` tras `setup_machine_fdt`, `k` tras `parse_early_param`, `l` tras `local_async_enable` antes de `cpu_uninstall_idmap`) y `m` a `t` por `__va` tras `paging_init` (`m` paging_init, `n` ACPI, `o` unflatten, `p` bootmem_init, `q` kasan/resources/ioremap_reset, `r` psci+cpu_read_bootcpu_ops, `s` smp_init_cpus, `t` final tras `init_random_pool`).
+  - `init/main.c`: `start_kernel` con `a`..`g` por alias fisico y `u`..`z`, `0`..`7` por `__va`; `rest_init` con `8` y `9`; `kernel_init` con `W`, `A`, `D`, `F`; `kernel_init_freeable` con `X`, `Y`, `Z`, `U`; `do_initcalls` con `G I J L M N O Q` al inicio de cada nivel (early, core, postcore, arch, subsys, fs, device, late). Detalle completo del orden e interpretacion en [`docs/PRUEBA-GATE-ARM64.md`](PRUEBA-GATE-ARM64.md).
+- `tools/make_dump_pstore_zip.py`: `dump-pstore.zip` ahora muestra en pantalla la secuencia completa de marcadores (volcado filtrado de 300 bytes) en lugar de solo `PT49S`.
+- `.github/workflows/build-49.yml`: aplica `patches/0004-...` y registra `patch_0004=0004-arm64-early-c-checkpoints.patch` en `BUILD-INFO.txt`; etiqueta por defecto `exp-6`.
+- **Resultado (run [53203789341](https://github.com/Moto-E5-Play-GO-pettyl/pettyl-kernel-experimental/actions/runs/53203789341), commit `e63af7f3259060dea1e926edc96283f7a05e493d`, exito; artifact id `18427358150`; no es release):**
+  - `Image`: 1886232 bytes, SHA-256 `586d2b0aee292062f6c2354ad4905f430c6d48425caa9362b0f76de4717d6b23`; `ARMd`, `text_offset=0x80000`, `image_size=2125824`, `flags=0xa`.
+  - `Image.gz`: 831985 bytes, SHA-256 `aeca607e1bbdb6d8866531e46ad2cb9f6bf7a540fb47dd6bf2599f54b7f0bbca`; `gzip -dc Image.gz` coincide con `Image`.
+  - `boot-pettyl-4.9-exp-6-raw.img`: 16 MiB, SHA-256 `08270b567d2dffed32a6175ed808ff790f2b57291a62cf625b3822f34a4adfea` (probar primero).
+  - `boot-pettyl-4.9-exp-6-gz.img`: 16 MiB, SHA-256 `710e0ce0f08d867551f15ab5eb5eee2a0302f763a8bf905169b14c595f757b8c` (alternativa).
+  - `dump-pstore.zip`: 1353 bytes, SHA-256 `caa6fbd278982d1bd072f06d4f32499e0801cf6d40003efccd725a8e8ab9ee65` (usar este; el de exp-5 no muestra la secuencia completa).
+  - `dt.img`: 210944 bytes, SHA-256 `e3e7196a632b23b70883f3a230272d685caa9bdc6f2543be241a0e499534924a`; `msm8917-pettyl-p0.dtb`: 206984 bytes, `d68e6d385c6829658ab3889014019ec05572e883006675a804997317c101a9ae`.
+  - `BUILD-INFO.txt` registra `profile=gate`, `label=exp-6`, `patch_0004=0004-arm64-early-c-checkpoints.patch`; `SHA256SUMS` verificado completo.
+- **Pendiente de prueba fisica:** flashear `boot-pettyl-4.9-exp-6-raw.img` (o `-gz.img`), esperar 1-2 min, entrar a OrangeFox sin arrancar Android, flashear el `dump-pstore.zip` de exp-6, restaurar RC5/stock y enviar `/sdcard/pstore-4.9/` (sobre todo `console-ramoops`). Pasos detallados en [`docs/PRUEBA-GATE-ARM64.md`](PRUEBA-GATE-ARM64.md).
+
 Pendiente:
 
-1. Gate temprano en hardware con exp-5: flashear `boot-pettyl-4.9-exp-5-raw.img` (o `-gz.img`), capturar pstore desde OrangeFox con `dump-pstore.zip` **sin dejar arrancar Android ni RC5**, y revisar `console-ramoops`/`dmesg-ramoops-0` por marcadores `PT49`; pasos detallados en `docs/PRUEBA-GATE-ARM64.md`.
-2. Si `console-ramoops` no contiene `PT49`: el fallo esta antes de `stext` (SCM/TZ, carga o DTB). Siguiente via: sonda LKM en 3.18 (`is_scm_armv8`, `scm_is_call_available`, `scm_get_version`) y/o extraer la particion `tz` con root para confirmar AArch64 y soporte de `0x0200010f`; valorar backport de cgroup v2 a 3.18 o ruta arm32 si el gate arm64 no prospera.
-3. Si `console-ramoops` contiene `PT49`: anadir checkpoints en C/`start_kernel` o activar `earlycon`/log para localizar el fallo segun la ultima marca alcanzada.
-4. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
-5. Perfil `full-min` 4.9: build `53032868151` completado con `Image` de 12609560 bytes (margen 4134888 bytes). Pendiente prueba fisica con `boot-pettyl-4.9-exp-fullmin.img` (gz) o `boot-pettyl-4.9-exp-fullmin-raw.img` (crudo), preferiblemente despues de validar el gate con exp-5; tras arrancar, continuar con fase B (WiFi/BT, audio, camara, sensores, datos y modulos). El margen disponible permite reactivar modulos o drivers en un siguiente perfil.
-6. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
+1. Gate temprano en hardware con exp-6: flashear `boot-pettyl-4.9-exp-6-raw.img` (o `-gz.img`), capturar pstore desde OrangeFox con el `dump-pstore.zip` de exp-6 **sin dejar arrancar Android ni RC5**, y revisar `console-ramoops`/`dmesg-ramoops-0` por la secuencia `PT49`; pasos detallados en `docs/PRUEBA-GATE-ARM64.md`.
+2. Segun la ultima marca de exp-6: si se queda en `a`..`l` el fallo esta en `start_kernel`/`setup_arch` antes de `paging_init`; si llega a `m`..`t`, en el resto de `setup_arch`; si pasa `u`..`7`, en el arranque tardio de `start_kernel`; si llega a `8`/`9`/`W`/`X`/initcalls `G`..`Q`, en `rest_init`, `kernel_init` o el initcall concreto (anadir sub-marcas dentro de `do_initcall_level` o por driver si hace falta). Si deja de crecer en `O` y hay texto de consola pstore, leer ese log (panic/driver).
+3. Completar bring-up: logs (pantalla/earlycon/pstore), almacenamiento, audio, Wi-Fi/RIL, carga, sensores y verificar touch/display en hardware.
+4. Perfil `full-min` 4.9: build `53032868151` completado con `Image` de 12609560 bytes (margen 4134888 bytes). Pendiente prueba fisica con `boot-pettyl-4.9-exp-fullmin.img` (gz) o `boot-pettyl-4.9-exp-fullmin-raw.img` (crudo), preferiblemente despues de validar el gate con exp-6; tras arrancar, continuar con fase B (WiFi/BT, audio, camara, sensores, datos y modulos). El margen disponible permite reactivar modulos o drivers en un siguiente perfil.
+5. Backports oficiales de Droidspaces (`userns_raw_socket`, systemd 258+) y validar con `droidspaces check` en hardware cuando el gate arm64 pase.
