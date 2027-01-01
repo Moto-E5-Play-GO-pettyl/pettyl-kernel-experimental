@@ -24,7 +24,7 @@ on:
         description: "Etiqueta del artefacto (ej. exp-5 o exp-fullmin)"
         required: false
         type: string
-        default: exp-5
+        default: exp-6
 
 permissions:
   contents: read
@@ -96,6 +96,7 @@ jobs:
           git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0001-qcom-makefile-add-pettyl-dtb.patch"
           git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0002-arm64-head-pettyl-early-checkpoints.patch"
           git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0003-usb-stub-bam-disable-enable-static-inline.patch"
+          git -C bomb-4.9 apply --verbose "$GITHUB_WORKSPACE/patches/0004-arm64-early-c-checkpoints.patch"
 
       - name: Configurar Kconfig del perfil y validar el .config resuelto
         run: |
@@ -383,6 +384,7 @@ jobs:
             echo "base_commit=$BOMB_COMMIT"
             echo "patch_0002=0002-arm64-head-pettyl-early-checkpoints.patch"
             echo "patch_0003=0003-usb-stub-bam-disable-enable-static-inline.patch"
+            echo "patch_0004=0004-arm64-early-c-checkpoints.patch"
             if [ "$PROFILE" = "full-min" ]; then
               echo "image_bytes=$(stat -c%s dist/Image)"
               echo "limit_bytes=16744448"

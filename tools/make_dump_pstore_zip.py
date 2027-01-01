@@ -117,7 +117,7 @@ else
     ui_print "Marcadores PT49 encontrados:"
     for f in $(grep -l "PT49" "$TMP"/* 2>/dev/null); do
       b=${f##*/}
-      ui_print "  $b: $(tr -d '\r' < "$f" | grep -o 'PT49[A-Z]' | tr '\n' ' ')"
+      ui_print "  $b: $(tr -d '\000\r' < "$f" | tr '\n' ' ' | head -c 300)"
     done
   else
     ui_print "Sin marcadores PT49 en pstore"

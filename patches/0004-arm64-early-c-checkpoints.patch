@@ -1,0 +1,381 @@
+diff --git a/arch/arm64/include/asm/pettyl_marks.h b/arch/arm64/include/asm/pettyl_marks.h
+new file mode 100644
+index 0000000..7ac251f
+--- /dev/null
++++ b/arch/arm64/include/asm/pettyl_marks.h
+@@ -0,0 +1,76 @@
++#ifndef __ASM_PETTYL_MARKS_H
++#define __ASM_PETTYL_MARKS_H
++
++/*
++ * Checkpoints tempranos para el port experimental de Linux 4.9 a pettyl.
++ *
++ * La consola de ramoops vive en 0xae020000 (persistent_ram_buffer):
++ *   +0  u32 sig   = "DBGC" (0x43474244)
++ *   +4  u32 start = 0
++ *   +8  u32 size  = bytes validos en data[]
++ *   +12 data[]    = "PT49" seguido de una linea "X\n" por checkpoint
++ *
++ * Mientras el idmap siga instalado se escribe por su alias fisico
++ * (pettyl_mark_phys). Tras paging_init se usa el alias lineal __va()
++ * (pettyl_mark_va). Si el driver ramoops ya tomo el buffer (start != 0)
++ * no se toca para no interferir con su anillo; en ese caso la consola de
++ * pstore ya registra los printk del kernel.
++ */
++#include <linux/types.h>
++#include <asm/memory.h>
++
++#define PETTYL_MARK_PHYS	0xae020000UL
++#define PETTYL_MARK_MAGIC	0x43474244U	/* "DBGC" */
++#define PETTYL_MARK_MAX		0x100
++
++static inline void __pettyl_mark_write(unsigned long addr, char ch)
++{
++	volatile u32 *hdr = (volatile u32 *)addr;
++	volatile u8 *data = (volatile u8 *)(addr + 12);
++	unsigned long flush, end;
++	u32 size;
++
++	/* Descartar una linea obsoleta antes de leer la cabecera. */
++	flush = addr & ~63UL;
++	asm volatile("dc ivac, %0" : : "r" (flush) : "memory");
++	asm volatile("dsb sy" : : : "memory");
++
++	if (hdr[1] != 0)
++		return;
++
++	if (hdr[0] != PETTYL_MARK_MAGIC || hdr[2] < 4 ||
++	    hdr[2] + 2 > PETTYL_MARK_MAX) {
++		hdr[0] = PETTYL_MARK_MAGIC;
++		hdr[1] = 0;
++		hdr[2] = 4;
++		data[0] = 'P';
++		data[1] = 'T';
++		data[2] = '4';
++		data[3] = '9';
++	}
++
++	size = hdr[2];
++	data[size] = (u8)ch;
++	data[size + 1] = '\n';
++	hdr[2] = size + 2;
++
++	flush = addr & ~63UL;
++	end = addr + 12 + size + 2;
++	while (flush < end) {
++		asm volatile("dc civac, %0" : : "r" (flush) : "memory");
++		flush += 64;
++	}
++	asm volatile("dsb sy" : : : "memory");
++}
++
++static inline void pettyl_mark_phys(char ch)
++{
++	__pettyl_mark_write(PETTYL_MARK_PHYS, ch);
++}
++
++static inline void pettyl_mark_va(char ch)
++{
++	__pettyl_mark_write((unsigned long)__va(PETTYL_MARK_PHYS), ch);
++}
++
++#endif /* __ASM_PETTYL_MARKS_H */
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+index 794efa7..76b59aa 100644
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -66,6 +66,7 @@
+ #include <asm/xen/hypervisor.h>
+ #include <asm/mmu_context.h>
+ #include <asm/system_misc.h>
++#include <asm/pettyl_marks.h>
+ 
+ phys_addr_t __fdt_pointer __initdata;
+ 
+@@ -260,6 +261,7 @@ void __init __weak init_random_pool(void) { }
+ 
+ void __init setup_arch(char **cmdline_p)
+ {
++	pettyl_mark_phys('h');
+ 	pr_info("Boot CPU: AArch64 Processor [%08x]\n", read_cpuid_id());
+ 
+ 	sprintf(init_utsname()->machine, UTS_MACHINE);
+@@ -272,16 +274,20 @@ void __init setup_arch(char **cmdline_p)
+ 
+ 	early_fixmap_init();
+ 	early_ioremap_init();
++	pettyl_mark_phys('i');
+ 
+ 	setup_machine_fdt(__fdt_pointer);
++	pettyl_mark_phys('j');
+ 
+ 	parse_early_param();
++	pettyl_mark_phys('k');
+ 
+ 	/*
+ 	 *  Unmask asynchronous aborts after bringing up possible earlycon.
+ 	 * (Report possible System Errors once we can report this occurred)
+ 	 */
+ 	local_async_enable();
++	pettyl_mark_phys('l');
+ 
+ 	/*
+ 	 * TTBR0 is only used for the identity mapping at this stage. Make it
+@@ -294,22 +300,27 @@ void __init setup_arch(char **cmdline_p)
+ 	arm64_memblock_init();
+ 
+ 	paging_init();
++	pettyl_mark_va('m');
+ 
+ 	acpi_table_upgrade();
+ 
+ 	/* Parse the ACPI tables for possible boot-time configuration */
+ 	acpi_boot_table_init();
++	pettyl_mark_va('n');
+ 
+ 	if (acpi_disabled)
+ 		unflatten_device_tree();
++	pettyl_mark_va('o');
+ 
+ 	bootmem_init();
++	pettyl_mark_va('p');
+ 
+ 	kasan_init();
+ 
+ 	request_standard_resources();
+ 
+ 	early_ioremap_reset();
++	pettyl_mark_va('q');
+ 
+ 	if (acpi_disabled)
+ 		psci_dt_init();
+@@ -317,8 +328,11 @@ void __init setup_arch(char **cmdline_p)
+ 		psci_acpi_init();
+ 
+ 	cpu_read_bootcpu_ops();
++	pettyl_mark_va('r');
++
+ 	smp_init_cpus();
+ 	smp_build_mpidr_hash();
++	pettyl_mark_va('s');
+ 
+ #ifdef CONFIG_ARM64_SW_TTBR0_PAN
+ 	/*
+@@ -344,6 +358,7 @@ void __init setup_arch(char **cmdline_p)
+ 	}
+ 
+ 	init_random_pool();
++	pettyl_mark_va('t');
+ }
+ 
+ static int __init topology_init(void)
+diff --git a/init/main.c b/init/main.c
+index 2ff828e..2a211f6 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -88,6 +88,7 @@
+ #include <asm/setup.h>
+ #include <asm/sections.h>
+ #include <asm/cacheflush.h>
++#include <asm/pettyl_marks.h>
+ 
+ static int kernel_init(void *);
+ 
+@@ -385,6 +386,7 @@ static noinline void __ref rest_init(void)
+ {
+ 	int pid;
+ 
++	pettyl_mark_va('8');
+ 	rcu_scheduler_starting();
+ 	/*
+ 	 * We need to spawn init first so that it obtains pid 1, however
+@@ -398,6 +400,7 @@ static noinline void __ref rest_init(void)
+ 	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
+ 	rcu_read_unlock();
+ 	complete(&kthreadd_done);
++	pettyl_mark_va('9');
+ 
+ 	/*
+ 	 * The boot idle thread must execute schedule()
+@@ -485,14 +488,19 @@ asmlinkage __visible void __init start_kernel(void)
+ 	char *command_line;
+ 	char *after_dashes;
+ 
++	pettyl_mark_phys('a');
+ 	set_task_stack_end_magic(&init_task);
++	pettyl_mark_phys('b');
+ 	smp_setup_processor_id();
+ 	debug_objects_early_init();
++	pettyl_mark_phys('c');
+ 
+ 	cgroup_init_early();
++	pettyl_mark_phys('d');
+ 
+ 	local_irq_disable();
+ 	early_boot_irqs_disabled = true;
++	pettyl_mark_phys('e');
+ 
+ 	/*
+ 	 * Interrupts are still disabled. Do necessary setups, then
+@@ -500,17 +508,22 @@ asmlinkage __visible void __init start_kernel(void)
+ 	 */
+ 	boot_cpu_init();
+ 	page_address_init();
++	pettyl_mark_phys('f');
+ 	pr_notice("%s", linux_banner);
++	pettyl_mark_phys('g');
+ 	setup_arch(&command_line);
++	pettyl_mark_va('u');
+ 	mm_init_cpumask(&init_mm);
+ 	setup_command_line(command_line);
+ 	setup_nr_cpu_ids();
+ 	setup_per_cpu_areas();
+ 	smp_prepare_boot_cpu();	/* arch-specific boot-cpu hooks */
+ 	boot_cpu_hotplug_init();
++	pettyl_mark_va('v');
+ 
+ 	build_all_zonelists(NULL, NULL, false);
+ 	page_alloc_init();
++	pettyl_mark_va('w');
+ 
+ 	pr_notice("Kernel command line: %s\n", boot_command_line);
+ 	/* parameters may set static keys */
+@@ -523,6 +536,7 @@ asmlinkage __visible void __init start_kernel(void)
+ 	if (!IS_ERR_OR_NULL(after_dashes))
+ 		parse_args("Setting init args", after_dashes, NULL, 0, -1, -1,
+ 			   NULL, set_init_arg);
++	pettyl_mark_va('x');
+ 
+ 	/*
+ 	 * These use large bootmem allocations and must precede
+@@ -533,7 +547,9 @@ asmlinkage __visible void __init start_kernel(void)
+ 	vfs_caches_init_early();
+ 	sort_main_extable();
+ 	trap_init();
++	pettyl_mark_va('y');
+ 	mm_init();
++	pettyl_mark_va('z');
+ 
+ 	/*
+ 	 * Set up the scheduler prior starting any interrupts (such as the
+@@ -550,6 +566,7 @@ asmlinkage __visible void __init start_kernel(void)
+ 		 "Interrupts were enabled *very* early, fixing it\n"))
+ 		local_irq_disable();
+ 	idr_init_cache();
++	pettyl_mark_va('0');
+ 
+ 	/*
+ 	 * Allow workqueue creation and work item queueing/cancelling
+@@ -565,6 +582,7 @@ asmlinkage __visible void __init start_kernel(void)
+ 
+ 	context_tracking_init();
+ 	radix_tree_init();
++	pettyl_mark_va('1');
+ 	/* init some links before init_ISA_irqs() */
+ 	early_irq_init();
+ 	init_IRQ();
+@@ -575,6 +593,7 @@ asmlinkage __visible void __init start_kernel(void)
+ 	softirq_init();
+ 	timekeeping_init();
+ 	time_init();
++	pettyl_mark_va('2');
+ 
+ 	/*
+ 	 * For best initial stack canary entropy, prepare it after:
+@@ -591,11 +610,13 @@ asmlinkage __visible void __init start_kernel(void)
+ 	perf_event_init();
+ 	profile_init();
+ 	call_function_init();
++	pettyl_mark_va('3');
+ 	WARN(!irqs_disabled(), "Interrupts were enabled early\n");
+ 	early_boot_irqs_disabled = false;
+ 	local_irq_enable();
+ 
+ 	kmem_cache_init_late();
++	pettyl_mark_va('4');
+ 
+ 	/*
+ 	 * HACK ALERT! This is early. We're enabling the console before
+@@ -603,6 +624,7 @@ asmlinkage __visible void __init start_kernel(void)
+ 	 * this. But we do want output early, in case something goes wrong.
+ 	 */
+ 	console_init();
++	pettyl_mark_va('5');
+ 	if (panic_later)
+ 		panic("Too many boot %s vars at `%s'", panic_later,
+ 		      panic_param);
+@@ -615,6 +637,7 @@ asmlinkage __visible void __init start_kernel(void)
+ 	 * too:
+ 	 */
+ 	locking_selftest();
++	pettyl_mark_va('6');
+ 
+ #ifdef CONFIG_BLK_DEV_INITRD
+ 	if (initrd_start && !initrd_below_start_ok &&
+@@ -674,6 +697,7 @@ asmlinkage __visible void __init start_kernel(void)
+ 	}
+ 
+ 	ftrace_init();
++	pettyl_mark_va('7');
+ 
+ 	/* Do the rest non-__init'ed, we're now alive */
+ 	rest_init();
+@@ -865,10 +889,13 @@ static void __init do_initcall_level(int level)
+ 
+ static void __init do_initcalls(void)
+ {
++	static const char level_marks[] = "GIJLMNOQ";
+ 	int level;
+ 
+-	for (level = 0; level < ARRAY_SIZE(initcall_levels) - 1; level++)
++	for (level = 0; level < ARRAY_SIZE(initcall_levels) - 1; level++) {
++		pettyl_mark_va(level_marks[level]);
+ 		do_initcall_level(level);
++	}
+ }
+ 
+ /*
+@@ -962,7 +989,9 @@ static int __ref kernel_init(void *unused)
+ {
+ 	int ret;
+ 
++	pettyl_mark_va('W');
+ 	kernel_init_freeable();
++	pettyl_mark_va('A');
+ 	/* need to finish all async __init code before freeing the memory */
+ 	async_synchronize_full();
+ 	free_initmem();
+@@ -971,6 +1000,8 @@ static int __ref kernel_init(void *unused)
+ 	numa_default_policy();
+ 
+ 	rcu_end_inkernel_boot();
++	pettyl_mark_va('D');
++	pettyl_mark_va('F');
+ 
+ 	if (ramdisk_execute_command) {
+ 		ret = run_init_process(ramdisk_execute_command);
+@@ -1023,6 +1054,7 @@ static noinline void __init kernel_init_freeable(void)
+ 	set_cpus_allowed_ptr(current, cpu_all_mask);
+ 
+ 	cad_pid = get_pid(task_pid(current));
++	pettyl_mark_va('X');
+ 
+ 	smp_prepare_cpus(setup_max_cpus);
+ 
+@@ -1035,8 +1067,10 @@ static noinline void __init kernel_init_freeable(void)
+ 	sched_init_smp();
+ 
+ 	page_alloc_init_late();
++	pettyl_mark_va('Y');
+ 
+ 	do_basic_setup();
++	pettyl_mark_va('Z');
+ 
+ 	/* Open the /dev/console on the rootfs, this should never fail */
+ 	if (sys_open((const char __user *) "/dev/console", O_RDWR, 0) < 0)
+@@ -1068,4 +1102,5 @@ static noinline void __init kernel_init_freeable(void)
+ 
+ 	integrity_load_keys();
+ 	load_default_modules();
++	pettyl_mark_va('U');
+ }
