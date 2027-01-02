@@ -21,10 +21,10 @@ on:
           - "false"
         default: "true"
       label:
-        description: "Etiqueta del artefacto (ej. exp-5 o exp-fullmin)"
+        description: "Etiqueta del artefacto (ej. exp-8 o exp-fullmin)"
         required: false
         type: string
-        default: exp-7
+        default: exp-8
 
 permissions:
   contents: read

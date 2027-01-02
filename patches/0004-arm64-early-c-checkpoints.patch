@@ -198,6 +198,28 @@ index 794efa7..44a0914 100644
  }
  
  static int __init topology_init(void)
+diff --git a/arch/arm64/kernel/smp.c b/arch/arm64/kernel/smp.c
+index 4d131dc..1e96df6 100644
+--- a/arch/arm64/kernel/smp.c
++++ b/arch/arm64/kernel/smp.c
+@@ -54,6 +54,7 @@
+ #include <asm/tlbflush.h>
+ #include <asm/ptrace.h>
+ #include <asm/virt.h>
++#include <asm/pettyl_marks.h>
+ #include <soc/qcom/minidump.h>
+ 
+ #define CREATE_TRACE_POINTS
+@@ -160,7 +161,9 @@ int __cpu_up(unsigned int cpu, struct task_struct *idle)
+ 	/*
+ 	 * Now bring the CPU into our world.
+ 	 */
++	pettyl_mark_map('"');
+ 	ret = boot_secondary(cpu, idle);
++	pettyl_mark_map('`');
+ 	if (ret == 0) {
+ 		/*
+ 		 * CPU was successfully started, wait for it to come online or
 diff --git a/arch/arm64/mm/init.c b/arch/arm64/mm/init.c
 index c5c710d..96e5199 100644
 --- a/arch/arm64/mm/init.c
@@ -308,7 +330,7 @@ index 68dfc20..ce48928 100644
  
  /*
 diff --git a/init/main.c b/init/main.c
-index 2ff828e..f6c93e3 100644
+index 2ff828e..4774fcc 100644
 --- a/init/main.c
 +++ b/init/main.c
 @@ -88,6 +88,7 @@
@@ -492,16 +514,27 @@ index 2ff828e..f6c93e3 100644
  
  	if (ramdisk_execute_command) {
  		ret = run_init_process(ramdisk_execute_command);
-@@ -1023,6 +1054,7 @@ static noinline void __init kernel_init_freeable(void)
+@@ -1023,20 +1054,29 @@ static noinline void __init kernel_init_freeable(void)
  	set_cpus_allowed_ptr(current, cpu_all_mask);
  
  	cad_pid = get_pid(task_pid(current));
 +	pettyl_mark_map('X');
  
  	smp_prepare_cpus(setup_max_cpus);
++	pettyl_mark_map('R');
  
-@@ -1035,8 +1067,10 @@ static noinline void __init kernel_init_freeable(void)
+ 	workqueue_init();
++	pettyl_mark_map('!');
+ 
+ 	do_pre_smp_initcalls();
++	pettyl_mark_map('$');
+ 	lockup_detector_init();
++	pettyl_mark_map('%');
+ 
+ 	smp_init();
++	pettyl_mark_map('&');
  	sched_init_smp();
++	pettyl_mark_map('}');
  
  	page_alloc_init_late();
 +	pettyl_mark_map('Y');
@@ -511,9 +544,54 @@ index 2ff828e..f6c93e3 100644
  
  	/* Open the /dev/console on the rootfs, this should never fail */
  	if (sys_open((const char __user *) "/dev/console", O_RDWR, 0) < 0)
-@@ -1068,4 +1102,5 @@ static noinline void __init kernel_init_freeable(void)
+@@ -1068,4 +1108,5 @@ static noinline void __init kernel_init_freeable(void)
  
  	integrity_load_keys();
  	load_default_modules();
 +	pettyl_mark_map('U');
  }
+diff --git a/kernel/smp.c b/kernel/smp.c
+index 217dcf4..d036e10 100644
+--- a/kernel/smp.c
++++ b/kernel/smp.c
+@@ -19,6 +19,13 @@
+ 
+ #include "smpboot.h"
+ 
++#ifdef CONFIG_ARM64
++#include <asm/pettyl_marks.h>
++#define PETTYL_SMP_MARK(ch)	pettyl_mark_map(ch)
++#else
++#define PETTYL_SMP_MARK(ch)	do { } while (0)
++#endif
++
+ enum {
+ 	CSD_FLAG_LOCK		= 0x01,
+ 	CSD_FLAG_SYNCHRONOUS	= 0x02,
+@@ -584,8 +591,10 @@ void __init smp_init(void)
+ {
+ 	unsigned int cpu;
+ 
++	PETTYL_SMP_MARK('|');
+ 	idle_threads_init();
+ 	cpuhp_threads_init();
++	PETTYL_SMP_MARK('~');
+ 
+ 	/* FIXME: This should be done in userspace --RR */
+ 	for_each_present_cpu(cpu) {
+@@ -595,6 +604,7 @@ void __init smp_init(void)
+ 			cpu_up(cpu);
+ 	}
+ 
++	PETTYL_SMP_MARK('\\');
+ 	free_boot_cpu_mask();
+ 
+ 	/* Final decision about SMT support */
+@@ -602,6 +612,7 @@ void __init smp_init(void)
+ 	/* Any cleanup work */
+ 	smp_announce();
+ 	smp_cpus_done(setup_max_cpus);
++	PETTYL_SMP_MARK('\'');
+ }
+ 
+ /*
