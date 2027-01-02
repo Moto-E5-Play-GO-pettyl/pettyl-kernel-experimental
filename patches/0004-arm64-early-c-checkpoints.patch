@@ -1,9 +1,9 @@
 diff --git a/arch/arm64/include/asm/pettyl_marks.h b/arch/arm64/include/asm/pettyl_marks.h
 new file mode 100644
-index 0000000..e3c7c5c
+index 0000000..f581b4a
 --- /dev/null
 +++ b/arch/arm64/include/asm/pettyl_marks.h
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,122 @@
 +#ifndef __ASM_PETTYL_MARKS_H
 +#define __ASM_PETTYL_MARKS_H
 +
@@ -14,7 +14,8 @@ index 0000000..e3c7c5c
 + *   +0  u32 sig   = "DBGC" (0x43474244)
 + *   +4  u32 start = 0
 + *   +8  u32 size  = bytes validos en data[]
-+ *   +12 data[]    = "PT49" seguido de una linea "X\n" por checkpoint
++ *   +12 data[]    = "PT49" seguido de una linea "token\n" por marca
++ *                     (una letra o un indice "!NN" de do_pre_smp_initcalls)
 + *
 + * Mientras el idmap siga instalado se puede escribir por su alias fisico
 + * (pettyl_mark_phys). Tras early_fixmap_init() se crea una ventana fija
@@ -33,15 +34,22 @@ index 0000000..e3c7c5c
 +
 +#define PETTYL_MARK_PHYS	0xae020000UL
 +#define PETTYL_MARK_MAGIC	0x43474244U	/* "DBGC" */
-+#define PETTYL_MARK_MAX		0x100
-+
++/*
++ * 0x400 bytes de datos como maximo: caben las 94 marcas fijas (192 bytes),
++ * las marcas de indice "!NN" de do_pre_smp_initcalls() (4 bytes por
++ * initcall, hasta 1296 entradas) y margen para futuras marcas. La consola
++ * de ramoops tiene 0x40000 bytes, asi que 0x400 es muy conservador.
++ */
++#define PETTYL_MARK_MAX		0x400
 +extern unsigned long pettyl_mark_map_addr;
 +
-+static inline void __pettyl_mark_write(unsigned long addr, char ch)
++static inline void __pettyl_mark_append(unsigned long addr,
++					 const char *buf, unsigned int len)
 +{
 +	volatile u32 *hdr = (volatile u32 *)addr;
 +	volatile u8 *data = (volatile u8 *)(addr + 12);
 +	unsigned long flush, end;
++	unsigned int i;
 +	u32 size;
 +
 +	/* Descartar una linea obsoleta antes de leer la cabecera. */
@@ -53,7 +61,7 @@ index 0000000..e3c7c5c
 +		return;
 +
 +	if (hdr[0] != PETTYL_MARK_MAGIC || hdr[2] < 4 ||
-+	    hdr[2] + 2 > PETTYL_MARK_MAX) {
++	    len + 1 > PETTYL_MARK_MAX || hdr[2] > PETTYL_MARK_MAX - (len + 1)) {
 +		hdr[0] = PETTYL_MARK_MAGIC;
 +		hdr[1] = 0;
 +		hdr[2] = 4;
@@ -64,17 +72,32 @@ index 0000000..e3c7c5c
 +	}
 +
 +	size = hdr[2];
-+	data[size] = (u8)ch;
-+	data[size + 1] = '\n';
-+	hdr[2] = size + 2;
++	for (i = 0; i < len; i++)
++		data[size + i] = (u8)buf[i];
++	data[size + len] = '\n';
++	hdr[2] = size + len + 1;
 +
 +	flush = addr & ~63UL;
-+	end = addr + 12 + size + 2;
++	end = addr + 12 + size + len + 1;
 +	while (flush < end) {
 +		asm volatile("dc civac, %0" : : "r" (flush) : "memory");
 +		flush += 64;
 +	}
 +	asm volatile("dsb sy" : : : "memory");
++}
++
++static inline void __pettyl_mark_write(unsigned long addr, char ch)
++{
++	__pettyl_mark_append(addr, &ch, 1);
++}
++
++static inline void __pettyl_mark_string(unsigned long addr, const char *s)
++{
++	unsigned int len = 0;
++
++	while (s[len])
++		len++;
++	__pettyl_mark_append(addr, s, len);
 +}
 +
 +static inline void pettyl_mark_phys(char ch)
@@ -94,6 +117,12 @@ index 0000000..e3c7c5c
 +{
 +	if (pettyl_mark_map_addr)
 +		__pettyl_mark_write(pettyl_mark_map_addr, ch);
++}
++
++static inline void pettyl_mark_map_string(const char *s)
++{
++	if (pettyl_mark_map_addr)
++		__pettyl_mark_string(pettyl_mark_map_addr, s);
 +}
 +
 +#endif /* __ASM_PETTYL_MARKS_H */
@@ -330,7 +359,7 @@ index 68dfc20..ce48928 100644
  
  /*
 diff --git a/init/main.c b/init/main.c
-index 2ff828e..4774fcc 100644
+index 2ff828e..58aff24 100644
 --- a/init/main.c
 +++ b/init/main.c
 @@ -88,6 +88,7 @@
@@ -495,7 +524,35 @@ index 2ff828e..4774fcc 100644
  }
  
  /*
-@@ -962,7 +989,9 @@ static int __ref kernel_init(void *unused)
+@@ -891,10 +918,26 @@ static void __init do_basic_setup(void)
+ 
+ static void __init do_pre_smp_initcalls(void)
+ {
++	static const char idx_chars[] = "0123456789abcdefghijklmnopqrstuvwxyz";
++	const unsigned int base = sizeof(idx_chars) - 1;
+ 	initcall_t *fn;
++	unsigned int i = 0;
++
++	/*
++	 * Marca "!NN" (indice base 36) antes de cada early_initcall para
++	 * identificar en console-ramoops cual se cuelga. El mapa indice ->
++	 * funcion lo genera tools/list_early_initcalls.py desde vmlinux.
++	 */
++	for (fn = __initcall_start; fn < __initcall0_start; fn++, i++) {
++		char tag[4] = { '!', '?', '?', '\0' };
+ 
+-	for (fn = __initcall_start; fn < __initcall0_start; fn++)
++		if (i < base * base) {
++			tag[1] = idx_chars[i / base];
++			tag[2] = idx_chars[i % base];
++		}
++		pettyl_mark_map_string(tag);
+ 		do_one_initcall(*fn);
++	}
+ }
+ 
+ /*
+@@ -962,7 +1005,9 @@ static int __ref kernel_init(void *unused)
  {
  	int ret;
  
@@ -505,7 +562,7 @@ index 2ff828e..4774fcc 100644
  	/* need to finish all async __init code before freeing the memory */
  	async_synchronize_full();
  	free_initmem();
-@@ -971,6 +1000,8 @@ static int __ref kernel_init(void *unused)
+@@ -971,6 +1016,8 @@ static int __ref kernel_init(void *unused)
  	numa_default_policy();
  
  	rcu_end_inkernel_boot();
@@ -514,7 +571,7 @@ index 2ff828e..4774fcc 100644
  
  	if (ramdisk_execute_command) {
  		ret = run_init_process(ramdisk_execute_command);
-@@ -1023,20 +1054,29 @@ static noinline void __init kernel_init_freeable(void)
+@@ -1023,20 +1070,29 @@ static noinline void __init kernel_init_freeable(void)
  	set_cpus_allowed_ptr(current, cpu_all_mask);
  
  	cad_pid = get_pid(task_pid(current));
@@ -544,7 +601,7 @@ index 2ff828e..4774fcc 100644
  
  	/* Open the /dev/console on the rootfs, this should never fail */
  	if (sys_open((const char __user *) "/dev/console", O_RDWR, 0) < 0)
-@@ -1068,4 +1108,5 @@ static noinline void __init kernel_init_freeable(void)
+@@ -1068,4 +1124,5 @@ static noinline void __init kernel_init_freeable(void)
  
  	integrity_load_keys();
  	load_default_modules();

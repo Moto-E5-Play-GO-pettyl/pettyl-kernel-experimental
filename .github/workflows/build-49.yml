@@ -21,10 +21,10 @@ on:
           - "false"
         default: "true"
       label:
-        description: "Etiqueta del artefacto (ej. exp-8 o exp-fullmin)"
+        description: "Etiqueta del artefacto (ej. exp-9 o exp-fullmin)"
         required: false
         type: string
-        default: exp-8
+        default: exp-9
 
 permissions:
   contents: read
@@ -298,6 +298,10 @@ jobs:
               cp bomb-4.9/out/arch/arm64/boot/Image.gz dist/Image.gz
               cp bomb-4.9/out/pettyl_gate.config dist/pettyl_gate.config
               cp fragments/pettyl-gate.fragment dist/
+              cp bomb-4.9/out/System.map dist/System.map
+              python3 tools/list_early_initcalls.py \
+                bomb-4.9/out/vmlinux > dist/early-initcalls.txt
+              cat dist/early-initcalls.txt
               ;;
             full)
               BOOT="dist/boot-pettyl-4.9-${LABEL}.img"
@@ -385,6 +389,10 @@ jobs:
             echo "patch_0002=0002-arm64-head-pettyl-early-checkpoints.patch"
             echo "patch_0003=0003-usb-stub-bam-disable-enable-static-inline.patch"
             echo "patch_0004=0004-arm64-early-c-checkpoints.patch"
+            if [ "$PROFILE" = "gate" ]; then
+              echo "early_initcalls=early-initcalls.txt"
+              echo "system_map=System.map"
+            fi
             if [ "$PROFILE" = "full-min" ]; then
               echo "image_bytes=$(stat -c%s dist/Image)"
               echo "limit_bytes=16744448"
