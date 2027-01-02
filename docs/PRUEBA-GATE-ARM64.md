@@ -45,10 +45,28 @@ El gate consiste en comprobar si el bootloader de `pettyl` acepta y arranca un k
 - Total: **94 marcas** en tiempo de ejecucion (9 de `head.S` + 85 C: 77 llamadas explicitas + 8 niveles de `do_initcalls`); datos = 4 + 2*94 = 192 bytes, por debajo de `PETTYL_MARK_MAX=0x100` (256). Las 12 marcas nuevas no colisionan con ninguna anterior.
 - `.github/workflows/build-49.yml`: etiqueta por defecto `exp-8`; `BUILD-INFO.txt` registra `patch_0004=0004-arm64-early-c-checkpoints.patch`.
 - `dump-pstore.zip` no cambia (mismo generador y hash que exp-6/exp-7).
+- Build run `53266123666` (`4bd6744`, exitoso) y artefacto `pettyl-4.9-exp-8` verificados; pendiente la prueba fisica.
 
 ## Artefacto y hashes (exp-8)
 
-Pendiente de ejecutar el workflow `build-49.yml` con `profile=gate label=exp-8`.
+- Workflow `build-49.yml` con `profile=gate label=exp-8` sobre `main` (`4bd67444a47b9d7cd1446685c987d5bf80c74a95`), run [53266123666](https://github.com/Moto-E5-Play-GO-pettyl/pettyl-kernel-experimental/actions/runs/53266123666), exitoso.
+- Artifact `pettyl-4.9-exp-8` (artifact id `18453026067`, 16000626 bytes; zip SHA-256 `1e3026b63ac7417db17f31465a6758be404f4e6615ab5fd6c227a65eca960df2`); `SHA256SUMS` verificado completo.
+
+| Archivo | Tamano (bytes) | SHA-256 |
+|---|---:|---|
+| `boot-pettyl-4.9-exp-8-raw.img` | 16777216 | `d8d0a00c4953de6d7191407d1b6ae91277437b7c93e00ff045c19ddbb1febae9` |
+| `boot-pettyl-4.9-exp-8-gz.img` | 16777216 | `8b3aa1ba7974a4a0e0752b78603e81c432ec2a7643e1dd3b6380275f0bc757a9` |
+| `dump-pstore.zip` | 1353 | `caa6fbd278982d1bd072f06d4f32499e0801cf6d40003efccd725a8e8ab9ee65` |
+| `Image` | 1886232 | `9d125c47322110c1b336fb8fc4794bba57bdb280e239cdcd1e2046289ed5c546` |
+| `Image.gz` | 833132 | `ff8df387d659ac073b865067e4a7fc40175249815d4e60c33bf91b7c9f5cf795` |
+| `msm8917-pettyl-p0.dtb` | 206984 | `d68e6d385c6829658ab3889014019ec05572e883006675a804997317c101a9ae` |
+| `dt.img` | 210944 | `e3e7196a632b23b70883f3a230272d685caa9bdc6f2543be241a0e499534924a` |
+| `boot-stock.img` | 16777216 | `a776a545069435fe1564395d643e5a252e4d11c0f40ee2428869b12b39ea182a` |
+| `pettyl_gate.config` | 31467 | `0a59a99cabebdb204723a224460c1a34bbcb5196f762f01b1c2b69e3587e1157` |
+
+- `boot-pettyl-4.9-exp-8-raw.json`: `kernel_size=1886232`, `kernel_addr=0x80008000`, `ramdisk_addr=0x81000000`, `tags_addr=0x80000100`, `image_magic=ARMd`, `kernel_format=arm64-raw`, `dt_sha256=e3e7196a...`; `-gz.json`: `kernel_size=833132`, `kernel_format=arm64-gzip`, mismo `cmdline`. El `cmdline` del boot.img no cambia respecto a exp-7 (`console=ttyHSL0,115200,n8 ... earlycon=msm_hsl_uart,0x78B0000 vmalloc=400M buildvariant=user`).
+- `BUILD-INFO.txt`: `commit=4bd67444a47b9d7cd1446685c987d5bf80c74a95`, `run_id=53266123666`, `run_number=23`, `label=exp-8`, `profile=gate`, `patch_0004=0004-arm64-early-c-checkpoints.patch`.
+- **Pendiente de prueba fisica en hardware.**
 
 ## Procedimiento (sin comandos en OrangeFox)
 
